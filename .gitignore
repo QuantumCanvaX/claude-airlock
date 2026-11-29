@@ -1,0 +1,19 @@
+# Build artifacts
+build/
+*.app/
+*.dSYM/
+*.iconset/
+
+# macOS metadata
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Local runtime & private configuration (NEVER commit!)
+config.json
+score-cache.json
+*.log
+*.bak
+.env
+.env.*
