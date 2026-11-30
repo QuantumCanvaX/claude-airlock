@@ -6,7 +6,8 @@
   <p>
     <img alt="Platform" src="https://img.shields.io/badge/macOS-13.0%2B%20(Apple%20Silicon%20%26%20Intel)-0C937E?style=flat-square" />
     <img alt="Swift" src="https://img.shields.io/badge/Swift-Native%20SwiftUI%20(Zero%20Deps)-2D6FE7?style=flat-square" />
-    <img alt="Version" src="https://img.shields.io/badge/Version-v2.4-10B981?style=flat-square" />
+    <img alt="Release" src="https://img.shields.io/badge/Release-v0.0.1-10B981?style=flat-square" />
+    <img alt="Roadmap" src="https://img.shields.io/badge/Windows%20%26%20Linux-Planned-64748B?style=flat-square" />
     <img alt="License" src="https://img.shields.io/badge/License-MIT-0E9E6C?style=flat-square" />
   </p>
 </div>
@@ -19,7 +20,7 @@
 - **30 秒极速接入**：提供 `./install.sh` 一键编译、自测与安装；首次打开内建引导横幅，设置页支持**经代理安全门控一键读取当前出口 IP 与国家**，并直接可视化多选 Clash 已导入订阅。
 - **桌面端 + 终端 CLI 双端强制锁定**：自动锁定 `/Applications/Claude.app` 与 `~/.local/share/claude/versions/*` 全版本可执行位，彻底杜绝忘开代理时双击或终端敲 `claude` 误直连；仅在「安全打开」瞬间单入口无竞态解锁并立即回锁。
 - **共享独占本地门禁 + 五层实时看门狗**：独占绑定 `127.0.0.1:17897` 支持桌面端与多个项目终端并发守护；通过 `SCDynamicStore`、`kqueue`（进程与订阅文件）、250ms 控制器快检与 15s 同链路探针实时护航，一旦节点漂移/代理断开/防火墙退出，微秒级 TCP RST 断流并冻结终止受管进程（**绝不关闭 Clash**）。
-- **Aura Bento 液态玻璃双栏美学（v2.4）**：100% 原创液态玻璃双翼光盾 Logo，默认明亮（珠光冰瓷），右上角一键丝滑切换黑夜（深曜石），订阅地址默认密文保护且日志/界面自动脱敏。
+- **Aura Bento 液态玻璃双栏美学**：100% 原创液态玻璃双翼光盾 Logo，默认明亮（珠光冰瓷），右上角一键丝滑切换黑夜（深曜石），订阅地址默认密文保护且日志/界面自动脱敏。
 
 ---
 
@@ -62,17 +63,40 @@
 
 ---
 
-## 快速接入（30 秒上手）
+## 下载与安装（30 秒上手）
+
+### 方式一：直接下载预编译安装包（推荐 · 免编译）
+
+前往右侧 **[Releases 页面](https://github.com/QuantumCanvaX/claude-airlock/releases)**，按你的电脑系统与 CPU 架构下载对应安装包：
+
+| 平台 | CPU 架构 | 安装包 | 状态 |
+| --- | --- | --- | :---: |
+| **macOS 13.0+** | **Apple Silicon**（M1 / M2 / M3 / M4） | [`Claude-Airlock-0.0.1-macOS-arm64.dmg`](https://github.com/QuantumCanvaX/claude-airlock/releases/tag/v0.0.1) | ✅ 已发布（`v0.0.1`） |
+| **macOS 13.0+** | **Intel Mac**（`x86_64`） | [`Claude-Airlock-0.0.1-macOS-x86_64.dmg`](https://github.com/QuantumCanvaX/claude-airlock/releases/tag/v0.0.1) | ✅ 已发布（`v0.0.1`） |
+| **Windows 10/11** | `x64` / `arm64` | — | 🚧 规划中（即将开放） |
+| **Linux** | `x86_64` / `arm64` | — | 🚧 规划中（即将开放） |
+
+> 💡 **如何确认我的 Mac 是哪种 CPU？** 点击左上角 ** → 关于本机**：显示「Apple M1/M2/M3/M4」选 **`arm64`**；显示「Intel」选 **`x86_64`**。
+
+**macOS DMG 安装步骤：**
+1. 双击下载的 `.dmg` 文件，将 **`Claude 安全启动.app`** 拖拽到 **`Applications`** 文件夹。
+2. **首次打开防拦截提示**：本项目为免费开源应用，使用 ad-hoc 签名（未购置付费 Apple 开发者公证）。若首次打开时系统提示“无法验证开发者”或“已损坏”，在「终端」执行以下一行命令移除浏览器下载隔离属性即可正常打开：
+   ```bash
+   xattr -cr "/Applications/Claude 安全启动.app"
+   ```
+   *(所有安装包均附带 `SHA256SUMS.txt`，可在终端用 `shasum -a 256 -c SHA256SUMS.txt` 校验完整性。)*
+
+---
+
+### 方式二：从源码一键编译安装（零隔离提示）
 
 ### 前置环境
 
 | 组件 | 是否必需 | 说明 |
 | --- | :---: | --- |
-| **macOS 13.0+** 与 **Xcode Command Line Tools** | 必需 | 兼容 Apple Silicon & Intel，无需安装完整 Xcode；如未安装先执行 `xcode-select --install` |
+| **macOS 13.0+** 与 **Xcode Command Line Tools** | 源码编译必需 | 兼容 Apple Silicon & Intel，无需安装完整 Xcode；如未安装先执行 `xcode-select --install`（使用 DMG 安装包无需安装此工具） |
 | **Clash Verge Rev** 或 **Mihomo Party** | 必需 | 推荐开启全局模式（Global）并选定固定落地节点（启动器自动识别当前运行中的客户端） |
 | **LuLu 4.5+** 内核级防火墙 | 推荐（可选） | 未安装时第 09 项自动默认关闭，不阻塞首次体验；安装后可在设置中开启，并用 `./scripts/print-lulu-paths.sh` 一键生成本机规则路径 |
-
-### 方式一：一键编译、自测并安装（推荐）
 
 ```bash
 git clone https://github.com/QuantumCanvaX/claude-airlock.git
@@ -84,13 +108,13 @@ chmod +x ./install.sh
 `install.sh` 会自动完成：**环境检查 → 零依赖 `swiftc` 编译与签名 → 运行全量隔离自测（0 外网探测 / 0 线上写入）→ 安全安装到 `~/Applications/Claude 安全启动.app` 并打开**（若检测到旧版本正在守护运行，会安全提醒而非强杀会话）。
 
 <details>
-<summary><b>方式二：分步手动编译与验收（展开查看）</b></summary>
+<summary><b>分步手动编译与多架构打包（展开查看）</b></summary>
 
 ```bash
 git clone https://github.com/QuantumCanvaX/claude-airlock.git
 cd claude-airlock
 
-# 1. 编译原生 SwiftUI 应用并 ad-hoc 签名
+# 1. 编译原生 SwiftUI 应用并 ad-hoc 签名（可选 --arch arm64 或 --arch x86_64）
 chmod +x ./build.sh
 ./build.sh
 codesign --verify --deep --strict "./build/Claude 安全启动.app"
@@ -102,11 +126,8 @@ BIN="./build/Claude 安全启动.app/Contents/MacOS/claude-guard"
 "$BIN" --test-gate-cutoff
 "$BIN" --test-lifecycle
 
-# 3. 安装到 ~/Applications 并启动
-mkdir -p ~/Applications
-rm -rf ~/Applications/"Claude 安全启动.app"
-cp -R "./build/Claude 安全启动.app" ~/Applications/
-open -a ~/Applications/"Claude 安全启动.app"
+# 3. 打包 arm64 + x86_64 双架构 DMG 发布包（含 SHA256SUMS.txt）
+./scripts/package-release.sh
 ```
 
 </details>
@@ -163,6 +184,7 @@ sudo networksetup -setv6LinkLocal "iPhone USB"
 | 文档 / 脚本 | 用途 |
 | --- | --- |
 | **[install.sh](install.sh)** | 一键检查环境、编译签名、隔离自测并安装到 `~/Applications` |
+| **[scripts/package-release.sh](scripts/package-release.sh)** | 一键跨架构编译并打包 Apple Silicon (`arm64`) 与 Intel (`x86_64`) `.dmg` 安装包及 `SHA256SUMS.txt` |
 | **[scripts/print-lulu-paths.sh](scripts/print-lulu-paths.sh)** | 只读探测本机用户名与 Claude/CLI 版本路径，一键打印可复制的 LuLu 6 组 11 条规则 |
 | **[scripts/clash-dns-override.js](scripts/clash-dns-override.js)** | Clash Verge Rev 防 DNS 泄露全局扩展脚本模板 |
 | **[docs/LULU-RULES.md](docs/LULU-RULES.md)** | **LuLu 4.5+ 内核防火墙完整配置手册**（6 组 11 条逐条照抄表 + 跨版本代码签名通杀说明） |
@@ -178,8 +200,9 @@ sudo networksetup -setv6LinkLocal "iPhone USB"
 ├── README.md                               # 项目主页与 30 秒快速上手
 ├── Claude-Airlock-Complete-Guide.md        # 单文件全栈复刻与设计总指南（可喂 AI 一键生成）
 ├── LICENSE                                 # MIT 开源协议
+├── VERSION                                 # 当前发布版本号（如 0.0.1）
 ├── install.sh                              # 一键环境检查、编译、隔离自测与安全安装脚本
-├── build.sh                                # 零依赖 swiftc 原生编译与签名脚本
+├── build.sh                                # 零依赖 swiftc 原生多架构编译与签名脚本（支持 --arch arm64/x86_64）
 ├── Sources/                                # 9 个原生 Swift 6 源码模块
 │   ├── Models.swift                        # 配置模型、多订阅白名单、三态路由、原子许可与 IP 掩码
 │   ├── Logger.swift                        # 正则凭证脱敏 + 公网 IP 掩码 + ~ 路径折叠 0600 日志器

@@ -1,8 +1,11 @@
-# Build artifacts
+# Build & release artifacts
 build/
+dist/
 *.app/
+*.dmg
 *.dSYM/
 *.iconset/
+SHA256SUMS.txt
 
 # macOS metadata
 .DS_Store

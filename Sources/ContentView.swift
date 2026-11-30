@@ -673,6 +673,12 @@ private struct GuardTheme {
 // MARK: - Brand Icon Loader (100% Original Liquid Glass Aegis Shield, Never Official Claude Icon)
 
 private enum GuardBrandIcon {
+    static let appVersionLabel: String = {
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        let trimmed = ver?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "v0.0.1" : "v\(trimmed)"
+    }()
+
     static let markImage: NSImage? = {
         let bundle = Bundle.main
         if let url = bundle.url(forResource: "AppIconMark", withExtension: "png"),
@@ -864,7 +870,7 @@ struct ContentView: View {
                             Circle()
                                 .fill(theme.tertiaryText.opacity(0.6))
                                 .frame(width: 3, height: 3)
-                            Text("v2.4")
+                            Text(GuardBrandIcon.appVersionLabel)
                                 .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                                 .foregroundColor(theme.tertiaryText)
                         }
