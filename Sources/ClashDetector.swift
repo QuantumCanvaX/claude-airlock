@@ -19,17 +19,11 @@ enum ClashDetector {
         let vergeDir = "\(home)/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev"
         let partyDir = "\(home)/Library/Application Support/mihomo-party"
 
-        if fm.fileExists(atPath: vergeDir) || fm.fileExists(atPath: "/Applications/Clash Verge.app") {
-            env.clientType = .clashVergeRev
-            env.configDir = vergeDir
-        } else if fm.fileExists(atPath: partyDir) || fm.fileExists(atPath: "/Applications/Mihomo Party.app") {
-            env.clientType = .mihomoParty
-            env.configDir = partyDir
-        }
-
         env.luluInstalled = fm.fileExists(atPath: "/Applications/LuLu.app")
 
         // 1. Detect running core, GUI, and LuLu firewall processes via whitelisted read-only metadata
+        var runningVerge = false
+        var runningParty = false
         let ps = ShellHelper.runMetadata(executable: "/bin/ps", arguments: ["-axww", "-o", "pid=,args="], timeoutSeconds: 4)
         if ps.exitCode == 0 {
             for line in ps.stdout.split(separator: "\n") {
@@ -41,6 +35,12 @@ enum ClashDetector {
                 let lower = cmdline.lowercased()
 
                 if !overrides.forceClashStopped {
+                    if lower.contains("verge-mihomo") || lower.contains("/clash-verge") || lower.contains("clash verge.app") {
+                        runningVerge = true
+                    }
+                    if lower.contains("mihomo party.app") || lower.contains("mihomo-party") {
+                        runningParty = true
+                    }
                     if lower.contains("verge-mihomo") || lower.contains("/mihomo ") || lower.hasSuffix("/mihomo") || lower.contains("clash-meta") {
                         env.coreRunning = true
                         env.corePid = pid
@@ -68,6 +68,21 @@ enum ClashDetector {
                     }
                 }
             }
+        }
+
+        // Prefer actively running Clash client when both config directories exist on disk
+        if runningParty && !runningVerge {
+            env.clientType = .mihomoParty
+            env.configDir = partyDir
+        } else if runningVerge {
+            env.clientType = .clashVergeRev
+            env.configDir = vergeDir
+        } else if fm.fileExists(atPath: vergeDir) || fm.fileExists(atPath: "/Applications/Clash Verge.app") {
+            env.clientType = .clashVergeRev
+            env.configDir = vergeDir
+        } else if fm.fileExists(atPath: partyDir) || fm.fileExists(atPath: "/Applications/Mihomo Party.app") {
+            env.clientType = .mihomoParty
+            env.configDir = partyDir
         }
 
         // 2. Detect proxy port and external controller (read-only YAML parsing)
@@ -109,6 +124,7 @@ enum ClashDetector {
                 env.currentProfileName = parsed.name
                 env.currentProfileHost = parsed.host
                 env.currentProfileURL = parsed.url
+                env.availableProfiles = parsed.profiles
             }
 
             let dnsInfo = extractDNSListen(from: clashText)
@@ -145,6 +161,7 @@ enum ClashDetector {
                 env.currentProfileName = parsed.name
                 env.currentProfileHost = parsed.host
                 env.currentProfileURL = parsed.url
+                env.availableProfiles = parsed.profiles
             }
             env.subscriptionProxyNames = extractProxyNames(from: cfgText)
         }
@@ -536,51 +553,161 @@ enum ClashDetector {
         return (host, port)
     }
 
-    /// Reads current UID, profile name, host, and in-memory subscription URL (masked before any log or UI display).
-    private static func parseVergeProfiles(_ text: String) -> (uid: String?, name: String?, host: String?, url: String?) {
-        let currentUID = extractString(key: "current", from: text)
-        guard let currentUID, !currentUID.isEmpty else { return (nil, nil, nil, nil) }
+    /// Pure local read-only helper that returns all selectable subscription profiles from Clash Verge Rev / Mihomo Party.
+    static func readAvailableProfiles(preferredClient: ClashClientType = .unknown) -> [ClashProfileInfo] {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let fm = FileManager.default
+        let vergeProfiles = "\(home)/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev/profiles.yaml"
+        let partyProfiles = "\(home)/Library/Application Support/mihomo-party/profile.yaml"
 
-        var inTargetItem = false
-        var foundName: String? = nil
-        var foundHost: String? = nil
-        var foundURL: String? = nil
-        for rawLine in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = String(rawLine)
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("- uid:") || trimmed.hasPrefix("- id:") {
-                if inTargetItem { break }
-                let val = trimmed.split(separator: ":", maxSplits: 1).last?
-                    .trimmingCharacters(in: .whitespaces)
-                    .trimmingCharacters(in: CharacterSet(charactersIn: "'\"")) ?? ""
-                inTargetItem = (val == currentUID)
-                continue
-            }
-            if inTargetItem {
-                if line.hasPrefix("- ") {
-                    break
-                }
-                if trimmed.hasPrefix("name:") {
-                    let nameVal = trimmed.dropFirst("name:".count)
-                        .trimmingCharacters(in: .whitespaces)
-                        .trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
-                    if !nameVal.isEmpty && nameVal != "null" {
-                        foundName = nameVal
-                    }
-                } else if trimmed.hasPrefix("url:") {
-                    let rawURL = trimmed.dropFirst("url:".count)
-                        .trimmingCharacters(in: .whitespaces)
-                        .trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
-                    if !rawURL.isEmpty && rawURL != "null" {
-                        foundURL = rawURL
-                    }
-                    if let parsedHost = URL(string: rawURL)?.host, !parsedHost.isEmpty {
-                        foundHost = parsedHost
-                    }
+        let candidates: [String] = (preferredClient == .mihomoParty)
+            ? [partyProfiles, vergeProfiles]
+            : [vergeProfiles, partyProfiles]
+
+        for path in candidates {
+            if fm.fileExists(atPath: path),
+               let text = try? String(contentsOfFile: path, encoding: .utf8) {
+                let parsed = parseVergeProfiles(text).profiles
+                if !parsed.isEmpty {
+                    return parsed
                 }
             }
         }
-        return (currentUID, foundName, foundHost, foundURL)
+        return []
+    }
+
+    /// Reads current UID, profile name, host, in-memory subscription URL (masked before any log or UI display),
+    /// and the full list of selectable Clash subscription profiles (excluding internal merge/script/rules/proxies/groups items).
+    static func parseVergeProfiles(_ text: String) -> (uid: String?, name: String?, host: String?, url: String?, profiles: [ClashProfileInfo]) {
+        let currentUID = extractString(key: "current", from: text)
+        let auxTypes: Set<String> = ["merge", "script", "rules", "proxies", "groups"]
+
+        struct RawProfileItem {
+            var uid: String
+            var type: String = ""
+            var name: String = ""
+            var host: String = ""
+            var url: String = ""
+        }
+
+        func leadingSpacesCount(_ s: String) -> Int {
+            var count = 0
+            for ch in s {
+                if ch == " " { count += 1 }
+                else if ch == "\t" { count += 2 }
+                else { break }
+            }
+            return count
+        }
+
+        var rawItems: [RawProfileItem] = []
+        var active: RawProfileItem? = nil
+        var itemIndent: Int = 0
+        var ignoredNestedIndent: Int? = nil
+
+        func flushActive() {
+            if let item = active, !item.uid.isEmpty {
+                rawItems.append(item)
+            }
+            active = nil
+            ignoredNestedIndent = nil
+        }
+
+        for rawLine in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = String(rawLine)
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty || trimmed.hasPrefix("#") { continue }
+
+            let indent = leadingSpacesCount(line)
+
+            if (trimmed.hasPrefix("- uid:") || trimmed.hasPrefix("- id:")) && (active == nil || indent <= itemIndent) {
+                flushActive()
+                let val = trimmed.split(separator: ":", maxSplits: 1).last?
+                    .trimmingCharacters(in: .whitespaces)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "'\"")) ?? ""
+                active = RawProfileItem(uid: val)
+                itemIndent = indent
+                ignoredNestedIndent = nil
+                continue
+            }
+
+            guard active != nil else { continue }
+
+            // Exited items sequence into another top-level YAML key
+            if indent < itemIndent || (indent == itemIndent && !trimmed.hasPrefix("-")) {
+                flushActive()
+                continue
+            }
+            // Another sequence item at same indent without leading uid/id
+            if indent == itemIndent && trimmed.hasPrefix("- ") {
+                flushActive()
+                continue
+            }
+
+            // Skip nested blocks like selected:, extra:, option:
+            if let nestedKeyIndent = ignoredNestedIndent {
+                if indent > nestedKeyIndent || (indent == nestedKeyIndent && trimmed.hasPrefix("-")) {
+                    continue
+                } else {
+                    ignoredNestedIndent = nil
+                }
+            }
+
+            guard !trimmed.hasPrefix("-"), let colon = trimmed.firstIndex(of: ":") else { continue }
+            let key = String(trimmed[..<colon]).trimmingCharacters(in: .whitespaces)
+            let valRaw = String(trimmed[trimmed.index(after: colon)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+
+            if valRaw.isEmpty {
+                ignoredNestedIndent = indent
+                continue
+            }
+
+            let val = valRaw.trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
+            switch key {
+            case "type":
+                active?.type = val.lowercased()
+            case "name":
+                if !val.isEmpty && val != "null" {
+                    active?.name = val
+                }
+            case "url":
+                if !val.isEmpty && val != "null" {
+                    active?.url = val
+                    if let parsedHost = URLComponents(string: val)?.host ?? URL(string: val)?.host, !parsedHost.isEmpty {
+                        active?.host = parsedHost
+                    }
+                }
+            default:
+                break
+            }
+        }
+        flushActive()
+
+        var profiles: [ClashProfileInfo] = []
+        for item in rawItems {
+            let isCurrent = (currentUID != nil && item.uid == currentUID)
+            if auxTypes.contains(item.type) && !isCurrent {
+                continue
+            }
+            let isSelectable = item.type == "remote" || item.type == "local" || !item.url.isEmpty || !item.name.isEmpty || isCurrent
+            guard isSelectable else { continue }
+            profiles.append(ClashProfileInfo(
+                uid: item.uid,
+                name: item.name,
+                host: item.host,
+                url: item.url,
+                isCurrent: isCurrent
+            ))
+        }
+
+        guard let currentUID, !currentUID.isEmpty else {
+            return (nil, nil, nil, nil, profiles)
+        }
+        let currentItem = rawItems.first(where: { $0.uid == currentUID })
+        let foundName = (currentItem?.name.isEmpty == false) ? currentItem?.name : nil
+        let foundHost = (currentItem?.host.isEmpty == false) ? currentItem?.host : nil
+        let foundURL = (currentItem?.url.isEmpty == false) ? currentItem?.url : nil
+        return (currentUID, foundName, foundHost, foundURL, profiles)
     }
 
     private static func extractDNSListen(from yaml: String) -> (enabled: Bool, host: String, port: Int) {

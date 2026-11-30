@@ -237,7 +237,109 @@ enum SecureFileWriter {
     }
 }
 
-// MARK: - GuardConfig
+// MARK: - Subscription Profiles & GuardConfig
+
+struct ClashProfileInfo: Codable, Equatable, Hashable, Identifiable {
+    var uid: String
+    var name: String
+    var host: String
+    var url: String
+    var isCurrent: Bool = false
+
+    var id: String { uid }
+
+    var displayName: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        if !uid.isEmpty { return "UID: \(uid)" }
+        return "未命名订阅"
+    }
+}
+
+struct AllowedSubscriptionProfile: Codable, Equatable, Hashable, Identifiable {
+    var id: UUID = UUID()
+    var url: String = ""
+    var host: String = ""
+    var name: String = ""
+    var uid: String = ""
+
+    enum CodingKeys: String, CodingKey {
+        case id, url, host, name, uid
+    }
+
+    init(id: UUID = UUID(), url: String = "", host: String = "", name: String = "", uid: String = "") {
+        self.id = id
+        self.url = url
+        self.host = host
+        self.name = name
+        self.uid = uid
+    }
+
+    init(from clashProfile: ClashProfileInfo) {
+        self.id = UUID()
+        self.url = clashProfile.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !clashProfile.host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            self.host = clashProfile.host.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if let parsedHost = URLComponents(string: self.url)?.host {
+            self.host = parsedHost
+        } else {
+            self.host = ""
+        }
+        self.name = clashProfile.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.uid = clashProfile.uid.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        url = try c.decodeIfPresent(String.self, forKey: .url) ?? ""
+        host = try c.decodeIfPresent(String.self, forKey: .host) ?? ""
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        uid = try c.decodeIfPresent(String.self, forKey: .uid) ?? ""
+    }
+
+    var isConfigured: Bool {
+        !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !uid.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var effectiveHost: String {
+        let h = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !h.isEmpty { return h }
+        let u = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !u.isEmpty, let parsed = URLComponents(string: u)?.host, !parsed.isEmpty {
+            return parsed
+        }
+        return ""
+    }
+
+    var displayTitle: String {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !n.isEmpty { return n }
+        let h = effectiveHost
+        if !h.isEmpty { return IPMasker.maskPublicIPs(h) }
+        let u = uid.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !u.isEmpty { return "UID: \(u)" }
+        return "未命名订阅"
+    }
+
+    /// Strict identity match against a Clash profile item for multi-select checkboxes in Settings.
+    /// Matches by normalized URL when URL is present; falls back to UID when rule has no URL.
+    func matchesClashProfileSelection(_ profile: ClashProfileInfo) -> Bool {
+        let myURL = CheckEngine.normalizeSubscriptionURL(url)
+        let profileURL = CheckEngine.normalizeSubscriptionURL(profile.url)
+        if !myURL.isEmpty {
+            return !profileURL.isEmpty && myURL == profileURL
+        }
+        let myUID = uid.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !myUID.isEmpty && !profile.uid.isEmpty {
+            return myUID == profile.uid
+        }
+        return false
+    }
+}
 
 struct GuardConfig: Codable, Equatable {
     // Clean generic defaults (personal values live in ~/Library/Application Support/claude-guard/config.json)
@@ -248,6 +350,7 @@ struct GuardConfig: Codable, Equatable {
     var expectedProfileName: String = ""
     var expectedProfileHost: String = ""
     var expectedProfileURL: String = ""
+    var allowedProfiles: [AllowedSubscriptionProfile] = []
     var launchTarget: LaunchTarget = .desktopApp
     var terminalChoice: TerminalChoice = .auto
     var cliWorkingDirectory: String = FileManager.default.homeDirectoryForCurrentUser.path
@@ -259,6 +362,7 @@ struct GuardConfig: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case expectedIP, expectedCountry, minScore, expectedProfileUID, expectedProfileName, expectedProfileHost, expectedProfileURL
+        case allowedProfiles
         case launchTarget, terminalChoice, cliWorkingDirectory, maxLatencyMs, requireGlobalMode, requireLuLu
         case enableDirectIPv6Probe, themeMode
     }
@@ -275,6 +379,17 @@ struct GuardConfig: Codable, Equatable {
         expectedProfileName = try c.decodeIfPresent(String.self, forKey: .expectedProfileName) ?? def.expectedProfileName
         expectedProfileHost = try c.decodeIfPresent(String.self, forKey: .expectedProfileHost) ?? def.expectedProfileHost
         expectedProfileURL = try c.decodeIfPresent(String.self, forKey: .expectedProfileURL) ?? def.expectedProfileURL
+        if c.contains(.allowedProfiles) {
+            allowedProfiles = try c.decodeIfPresent([AllowedSubscriptionProfile].self, forKey: .allowedProfiles) ?? []
+        } else {
+            let legacy = AllowedSubscriptionProfile(
+                url: expectedProfileURL,
+                host: expectedProfileHost,
+                name: expectedProfileName,
+                uid: expectedProfileUID
+            )
+            allowedProfiles = legacy.isConfigured ? [legacy] : []
+        }
         launchTarget = try c.decodeIfPresent(LaunchTarget.self, forKey: .launchTarget) ?? def.launchTarget
         terminalChoice = try c.decodeIfPresent(TerminalChoice.self, forKey: .terminalChoice) ?? def.terminalChoice
         cliWorkingDirectory = try c.decodeIfPresent(String.self, forKey: .cliWorkingDirectory) ?? def.cliWorkingDirectory
@@ -283,6 +398,63 @@ struct GuardConfig: Codable, Equatable {
         requireLuLu = try c.decodeIfPresent(Bool.self, forKey: .requireLuLu) ?? def.requireLuLu
         enableDirectIPv6Probe = try c.decodeIfPresent(Bool.self, forKey: .enableDirectIPv6Probe) ?? false
         themeMode = try c.decodeIfPresent(AppThemeMode.self, forKey: .themeMode) ?? .light
+    }
+
+    /// Whether the minimum required onboarding fields (expected exit IPv4 & at least one allowed subscription) are configured.
+    var isSetupComplete: Bool {
+        !expectedIP.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !effectiveAllowedProfiles.isEmpty
+    }
+
+    /// Effective configured subscription allowlist.
+    /// Uses `allowedProfiles` when populated; falls back to legacy single-profile fields when `allowedProfiles` is empty.
+    var effectiveAllowedProfiles: [AllowedSubscriptionProfile] {
+        let explicit = allowedProfiles.filter(\.isConfigured)
+        if !explicit.isEmpty {
+            return explicit
+        }
+        let legacy = AllowedSubscriptionProfile(
+            url: expectedProfileURL,
+            host: expectedProfileHost,
+            name: expectedProfileName,
+            uid: expectedProfileUID
+        )
+        return legacy.isConfigured ? [legacy] : []
+    }
+
+    /// Normalizes & deduplicates `allowedProfiles` and syncs legacy single-profile fields for backward compatibility.
+    mutating func normalizeAndSyncAllowedProfiles() {
+        var cleaned: [AllowedSubscriptionProfile] = []
+        var seenKeys: Set<String> = []
+        for var entry in allowedProfiles {
+            entry.url = entry.url.trimmingCharacters(in: .whitespacesAndNewlines)
+            entry.host = entry.host.trimmingCharacters(in: .whitespacesAndNewlines)
+            entry.name = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            entry.uid = entry.uid.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !entry.url.isEmpty, let parsedHost = URLComponents(string: entry.url)?.host, !parsedHost.isEmpty {
+                entry.host = parsedHost
+            }
+            guard entry.isConfigured else { continue }
+            let normURL = CheckEngine.normalizeSubscriptionURL(entry.url)
+            let dedupKey = !normURL.isEmpty
+                ? "url:\(normURL)"
+                : "meta:\(entry.uid)|\(entry.host.lowercased())|\(entry.name)"
+            if seenKeys.insert(dedupKey).inserted {
+                cleaned.append(entry)
+            }
+        }
+        allowedProfiles = cleaned
+        if let first = cleaned.first {
+            expectedProfileURL = first.url
+            expectedProfileHost = first.host
+            expectedProfileName = first.name
+            expectedProfileUID = first.uid
+        } else {
+            expectedProfileURL = ""
+            expectedProfileHost = ""
+            expectedProfileName = ""
+            expectedProfileUID = ""
+        }
     }
 
     static var configURL: URL {
@@ -387,6 +559,7 @@ struct ClashEnvironment {
     var currentProfileName: String? = nil
     var currentProfileHost: String? = nil
     var currentProfileURL: String? = nil
+    var availableProfiles: [ClashProfileInfo] = []
     var mode: String? = nil
     var tunEnabled: Bool = false
     var coreIPv6: Bool? = nil
@@ -1256,9 +1429,11 @@ struct CheckItem: Identifiable, Equatable {
 
     static func initialChecklist(config: GuardConfig) -> [CheckItem] {
         let ipLabel = config.expectedIP.isEmpty ? "（请先在设置中填写）" : IPMasker.maskPublicIPs(config.expectedIP)
+        let subCount = config.effectiveAllowedProfiles.count
+        let subTitle = subCount > 1 ? "Clash 当前订阅匹配允许订阅（\(subCount) 项）" : "Clash 当前订阅匹配指定订阅"
         var list = [
             CheckItem(id: 1, title: "Clash 代理核心进程运行中"),
-            CheckItem(id: 2, title: "Clash 当前订阅匹配指定订阅"),
+            CheckItem(id: 2, title: subTitle),
             CheckItem(id: 3, title: "系统代理或 TUN 已开启（二选一即可）"),
             CheckItem(id: 4, title: "出口 IP 严格等于 \(ipLabel)"),
             CheckItem(id: 5, title: "ip.net.coffee 声誉参考分 ≥ \(Int(config.minScore))"),

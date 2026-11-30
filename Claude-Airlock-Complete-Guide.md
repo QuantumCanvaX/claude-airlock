@@ -1,6 +1,6 @@
-# Claude Airlock（Claude 安全启动 v2.3）— 单文件全栈复刻、设计规范、LuLu 规则与开源总指南
+# Claude Airlock（Claude 安全启动 v2.4）— 单文件全栈复刻、设计规范、LuLu 规则与开源总指南
 
-> **一文通吃**：本文件整合了 **「Claude 安全启动（AEGIS GATE）」** 的全部设计、实现、部署与验收规格——包括 **四层零偷跑防护架构、原创液态玻璃 Logo 工艺、Aura Bento 亮/暗双主题前端规格、9 重 Fail-Closed 检测、双端强制锁定、可配置订阅地址（自动脱敏）、Clash 防 DNS 泄露配置、LuLu 4.5+ 6 组 11 条内核级防火墙规则**，以及**可直接交给 AI 助手（Claude Code / Codex / Cursor / Antigravity 等）在任意 Mac 上从零生成同款原生 SwiftUI 软件的完整总提示词**。
+> **一文通吃**：本文件整合了 **「Claude 安全启动（AEGIS GATE）」** 的全部设计、实现、部署与验收规格——包括 **四层零偷跑防护架构、原创液态玻璃 Logo 工艺、Aura Bento 亮/暗双主题前端规格、9 重 Fail-Closed 检测、双端强制锁定、多订阅白名单可视化多选（自动脱敏）、Clash 防 DNS 泄露配置、LuLu 4.5+ 6 组 11 条内核级防火墙规则**，以及**可直接交给 AI 助手（Claude Code / Codex / Cursor / Antigravity 等）在任意 Mac 上从零生成同款原生 SwiftUI 软件的完整总提示词**。
 >
 > **隐私声明**：本文档所有示例 IP 均使用 RFC 5737 文档测试段（`198.51.100.x` / `203.0.113.x`），所有订阅名称、UID 与路径均已彻底脱敏，不含任何个人敏感信息；实机运行时用户配置仅以 `0600` 权限存放于本机 `~/Library/Application Support/claude-guard/config.json`。
 
@@ -58,11 +58,11 @@
 
 ## 二、原创 Logo 设计与 Apple Squircle 制作规范
 
-**铁律：严禁借用 Claude 官方太阳/星芒图标！** 采用 100% 原创的 **「液态玻璃双翼光盾（Liquid Glass Aegis Gate）」**：
-- **左翼**：深翡翠青到明翠绿（`#0D9488 → #10B981`）半透明立体琉璃玻璃；
-- **右翼**：透亮冰川磨砂水晶玻璃，边缘带细腻蓝宝石色散折射（`#3B82F6`）；
+**铁律：严禁借用 Claude 官方太阳/星芒图标！** 采用 100% 原创、放大加深的 **「液态玻璃双翼光盾（Liquid Glass Aegis Gate）」**：
+- **左翼**：深翡翠青到明翠绿（`#046C5B → #059669 → #10B981`）半透明立体琉璃玻璃；
+- **右翼**：深蓝宝石到电光冰蓝（`#1E40AF → #2563EB → #60A5FA`）通透折射水晶玻璃，高对比醒目不发淡；
 - **中央**：两翼围合出一道垂直纯净门禁通道，顶部圆弧缺口处悬浮一颗发光薄荷核心球；
-- **底板**：极净珠光冷白渐变（`#FAFCFF → #E8EFF7`），四周留白约 20%，在 `24×24px` 小尺寸下轮廓依旧清晰锐利。
+- **底板**：极净珠光冷白渐变（`#FAFCFF → #E8EFF7`），盾体高度占满约 79%（上下仅留 ~10–11% 呼吸边距），在 `24×24px`~`56×56px` Dock 尺寸下轮廓依旧清晰锐利。
 
 ### AI 生图 Prompt（可直接复刻）
 ```text
@@ -78,7 +78,7 @@ Concept — "Liquid Glass Aegis Gate":
 ### 原生 Apple Continuous Curvature `.icns` + 窗内 `AppIconMark.png` 工艺
 使用原生 SwiftUI `RoundedRectangle(cornerRadius: ..., style: .continuous)`（仓库内置 `scripts/gen_icon.swift`）：
 1. **Dock 图标（`Resources/AppIcon.icns`）**：在 `1024×1024` 透明画布居中 `824×824` 连续曲率方块（`cornerRadius = 185.4pt`），叠加顶部高光内描边与双层柔和物理阴影，经 `sips` + `iconutil` 打包全部 10 组尺寸（`16x16` ~ `512x512@2x`）。
-2. **窗口内高清图标（`Resources/AppIconMark.png`）**：无透明外边距的 `256×256` 连续曲率方块（`cornerRadius = 57.6pt`），在窗口左侧栏以 `39×39pt` 渲染；黑夜模式下自动附加 `white @ 18%` 玻璃切边与翡翠微光，自然融嵌于深曜石底面。
+2. **窗口内高清图标（`Resources/AppIconMark.png`）**：无透明外边距的 `256×256` 连续曲率方块（`cornerRadius = 57.6pt`），在窗口左侧栏以 `48×48pt`（`cornerRadius = 11`）醒目渲染；黑夜模式下自动附加 `white @ 18%` 玻璃切边与翡翠微光，自然融嵌于深曜石底面。
 
 ---
 
@@ -106,7 +106,7 @@ Concept — "Liquid Glass Aegis Gate":
 
 - **主窗口**：`912 × 638pt`（`minSize: 840 × 604pt`），透明一体标题栏（`.fullSizeContentView` + `titleVisibility = .hidden` + `titlebarAppearsTransparent = true` + `isMovableByWindowBackground = true`）。
 - **左侧控制栏（固定 `296pt`）**：
-  - 顶部避让交通灯 `24pt` → `39×39pt` 原创 Logo + `Claude 安全启动 / AEGIS GATE · v2.3`；
+  - 顶部避让交通灯 `22pt` → `48×48pt` 原创液态玻璃光盾 Logo + `Claude 安全启动 / AEGIS GATE · v2.4`；
   - **圆形安全雷达卡**：`58pt` 渐变进度圆环（外光晕 `66pt`）+ 中心 `9 / OF 9` + 单行锐利文案（杜绝 CJK 孤字折行）+ 隔 `13pt` 的 9 段激光进度条；
   - **非对称双格遥测 Bento**：左格 `出口地址` 固定 `146pt`（`11.2pt monospaced` + `minimumScaleFactor(0.84)`，完整展示 `***.***.100.42` 零省略），右格 `落地节点` 自适应宽度；
   - **启动目标双卡**：`Claude 桌面端` / `Claude Code 终端`（终端模式下方展开目录条，自动把 `$HOME` 折叠为 `~`）；
@@ -116,9 +116,10 @@ Concept — "Liquid Glass Aegis Gate":
   - 顶栏：标题 + 极简 `☀ | ☾` 亮/暗切换滑块（点击实时同步 `NSWindow.appearance` 并持久化）+ `重检 ⌘R` + `日志` + `设置 ⌘,`；
   - 动态状态横幅：运行态显示 `共享门禁守护中 · N 个受管会话` 及精简胶囊（`桌面端 · 48210 ×` / `repo · 48504 ×`，用 `String(pid)` 禁用本地化逗号，超过 3 会话自动右缘淡出）；
   - 01~09 核验清单卡：垂直内边距 `8.2pt`，右侧实测胶囊 `maxWidth: 310`（确保第 06 项 `ECS:***.***.113.0(JP) · DNS:Cloudflare` 完整不省略），第 04 项掩码 IP 等宽插值清晰不粘连；仅在显式展开或存在内联恢复按钮时箭头向下旋转 `90°`；底部栏一键「展开全部详情 / 收起全部详情」。
-- **固定三区高定设置面板（`560 × 696pt`）**：
-  - 固定顶部 Header + 中部 `ScrollView` 四卡（界面主题 / 出口与声誉校验 / 订阅地址与代理策略 / 终端启动偏好）+ 固定底部 Action Bar，4 张卡圆角全部完整浮空零裁切；
-  - **可配置订阅地址（URL）**：默认 `SecureField` 密文遮罩 + 右上「显示/隐藏」小眼睛 + 一键 **「读取当前 Clash 订阅」**；
+- **固定三区高定设置面板（`580 × 720pt`）**：
+  - 固定顶部 Header + 中部 `ScrollView` 四卡（界面主题 / 出口与声誉校验 / 订阅白名单（支持多选）与代理策略 / 终端启动偏好）+ 固定底部 Action Bar，4 张卡圆角全部完整浮空零裁切；
+  - **零门槛首次接入体验**：未完成基础配置时主界面顶部展示「首次使用？2 步完成安全门禁配置」引导横幅；设置页「出口与声誉校验」卡右上角内置 **「读取当前代理出口」**（严格先过业务与目标路由门控、零直连发包、自动拦截受限地区），一键填入期望出口 IPv4 与国家代码；
+  - **多订阅白名单与可视化多选**：自动只读解析本机活跃 Clash 客户端已导入的全部订阅列表供直接多选（标注「当前使用」与「已允许」状态，未配置时提供「一键勾选当前」），右上提供一键 **「刷新列表」** 与 **「显示/隐藏地址」** 小眼睛；支持展开 **「手动添加订阅地址」**（默认 `SecureField` 密文保护）追加多条自定义规则；
   - **自研不失焦液态翡翠开关 `AegisToggleSwitch`** + 陶瓷滑块终端选择器 + 无千位逗号数字输入（如 `6000`）。
 
 ---
@@ -130,7 +131,7 @@ Concept — "Liquid Glass Aegis Gate":
 | # | 检测项 | 底层实现 | Fail-Closed 策略 |
 | :---: | --- | --- | --- |
 | **01** | **Clash 代理核心运行中** | 白名单执行 `/bin/ps -axww -o pid=,args=` 匹配 `verge-mihomo` / `mihomo` / `clash-meta` | 仅 GUI 无核心判失败 |
-| **02** | **当前订阅匹配指定订阅** | 只读解析 `profiles.yaml` / `profile.yaml` 的 `current` 订阅 URL、Host、UID、名称 | 若配置了 `expectedProfileURL` 则规范化精确匹配（UI/日志自动脱敏为 `http://***.***.x.y:port/sub-***`）；否则回退比对 Host/UID/名称；全空必拒 |
+| **02** | **当前订阅匹配允许订阅（支持多选）** | 只读解析 `profiles.yaml` / `profile.yaml` 的全部可选订阅列表与 `current` 订阅 URL、Host、UID、名称（自动过滤 `merge/script/rules/proxies/groups` 辅助项） | 支持在 `allowedProfiles` 中配置多个允许订阅（多订阅时标题自动标示 `（N 项）`，向下兼容旧单订阅字段自动迁移）；单条配置了 URL 时严格规范化精确匹配（UI/日志自动脱敏为 `http://***.***.x.y:port/sub-***`），否则回退比对 Host/UID/名称；命中任一白名单即放行，全空或均不匹配必拒 |
 | **03** | **系统代理或 TUN 已开启** | TCP 探测 `127.0.0.1:<proxyPort>` + `scutil --proxy` + `tun.enable` / `ifconfig` 含 `198.18.0.1` | 代理端口可达 **且**（系统代理 **或** TUN 激活） |
 | **04** | **出口 IP 严格等于目标 IP** | 先过业务路由与逐主机门控（未授权零发包）→ 并发经代理查 `claude.ai/cdn-cgi/trace`、`anthropic.com/cdn-cgi/trace`、`ipinfo.io/ip` 与 `api.anthropic.com/v1/messages` | `claude.ai` 与交叉源 IP 严格一致、国家匹配且 API 返回 2xx–4xx |
 | **05** | **ip.net.coffee 参考分达标** | 路由门控严格先于缓存 → 经代理查 `/api/iprisk/<IP>` 校验分数、CIDR 包含出口 IP 且国家匹配 | 分数过低/地区受限硬拦；仅接口故障且 #04 通过时允许 24h `0600` 缓存回退或单次人工确认放行 |
@@ -203,7 +204,7 @@ sudo networksetup -setv6LinkLocal "iPhone USB"
   - **极端零信任（关闭）**：内核连 `127.0.0.1:7897` 也禁止 Claude 直连，但需额外给 `~/Applications/Claude 安全启动.app` 放行 `127.0.0.1:7897` 与 `127.0.0.1:53`。
 
 ### 2. 核心 6 组 11 条规则照抄表
-先打开菜单栏 **LuLu → `Rules...`**，搜索 `claude`，**删除**自动生成的宽泛 `Allow *:*` 规则；再点左下角 **`+`（Add Rule）** 逐条添加（把 `<用户名>` 换成 `whoami` 查到的本机用户名；隐藏路径可直接粘贴进 `Program path`，或点 `Browse` 按 **`⌘⇧G`** 粘贴路径选中）：
+可先在仓库目录执行 `./scripts/print-lulu-paths.sh`（纯只读）一键打印本机用户名与已安装 Claude CLI 版本号的精确路径；再打开菜单栏 **LuLu → `Rules...`**，搜索 `claude`，**删除**自动生成的宽泛 `Allow *:*` 规则；点左下角 **`+`（Add Rule）** 逐条添加（隐藏路径可直接粘贴进 `Program path`，或点 `Browse` 按 **`⌘⇧G`** 粘贴路径选中）：
 
 | 组别 | 序号 | `Program path` | `Remote address/domain` | `Remote port` | Action | 说明 |
 | --- | :---: | --- | :---: | :---: | :---: | --- |
@@ -228,6 +229,11 @@ sudo networksetup -setv6LinkLocal "iPhone USB"
 仓库内包含全部 9 个原生 Swift 源码文件（`Models.swift`、`Logger.swift`、`ShellHelper.swift`、`LocalGateProxy.swift`、`ClashDetector.swift`、`CheckEngine.swift`、`ProcessGuard.swift`、`ContentView.swift`、`ClaudeGuardApp.swift`）与原创图标资源，仅需 macOS Xcode Command Line Tools 即可零依赖编译：
 
 ```bash
+# 推荐：一键检查环境、编译签名、全量隔离自测并安全安装到 ~/Applications
+chmod +x ./install.sh
+./install.sh
+
+# 或分步执行：
 # 1. 编译与 ad-hoc 签名（兼容 Apple Silicon & Intel）
 chmod +x ./build.sh
 ./build.sh
@@ -237,8 +243,8 @@ codesign --verify --deep --strict "./build/Claude 安全启动.app"
 
 # 3. 运行零侵扰隔离自测套件（绝不触碰运行中的 Claude、17897 与线上 ~/Library）
 BIN="./build/Claude 安全启动.app/Contents/MacOS/claude-guard"
-"$BIN" --self-test             # T2: 25 场景确定性门控与逐主机外联计数测试
-"$BIN" --test-fast-watchdog    # T3: 250ms 热路径、单调预算、IP 掩码、日志脱敏与 0600 落盘
+"$BIN" --self-test             # T2: 29 场景确定性门控、多订阅白名单、一键出口探测与逐主机外联计数测试
+"$BIN" --test-fast-watchdog    # T3: 250ms 热路径、单调预算、IP 掩码、全链路日志脱敏与 0600 落盘
 "$BIN" --test-gate-cutoff      # T4: 本地门禁断流、三态取消恢复与子进程默认拒绝
 "$BIN" --test-lifecycle        # T5: 生产 ProcessGuard 全状态机、原子许可与慢 I/O
 "$BIN" --live-check            # T6b: 本机只读元数据审计（零网络发包，exit 0/10 均正常）
@@ -257,7 +263,7 @@ open -a ~/Applications/"Claude 安全启动.app"
 如果你手头**只有这一份 `.md` 文件**（没有源码仓库），直接把本文件连同下方提示词发给你的 AI 助手（Claude Code / Codex / Cursor / Antigravity），即可在你的 macOS 上从零完整生成并部署同款应用：
 
 ```text
-请严格阅读我附上的《Claude-Airlock-Complete-Guide.md》，在我的 macOS 电脑上从零端到端构建并验收「Claude Airlock（Claude 安全启动 v2.3）」原生 SwiftUI 应用及配套防护：
+请严格阅读我附上的《Claude-Airlock-Complete-Guide.md》，在我的 macOS 电脑上从零端到端构建并验收「Claude Airlock（Claude 安全启动 v2.4）」原生 SwiftUI 应用及配套防护：
 
 我的信息（留空项请在阶段 0 只读探测后向我确认）：
 - 预期 Claude 出口 IP：<填写或留空由 Clash 经代理探测>
@@ -272,7 +278,7 @@ open -a ~/Applications/"Claude 安全启动.app"
 4. 完美复刻第三章 Aura Bento 液态玻璃双栏控制中心（912×638，左栏 296pt + 右舞台 615pt）：
    - 默认明亮模式（珠光瓷白），右上角内置 ☀|☾ 紧凑分段开关一键切换黑夜（深曜石）并同步 NSWindow.appearance 与 config.json；
    - 严格落实全部防裁切尺寸参数（非对称出口地址 146pt、第 06 项 maxWidth 310、终端路径 ~ 折叠、运行态多会话精简胶囊无逗号 PID、空闲隐藏安全关闭且运行态与主 CTA 隔 10pt 防误触）；
-   - 设置面板采用 560×696 固定三区架构（固定顶底栏 + 四卡），支持可配置完整订阅地址 expectedProfileURL（默认 SecureField 密文 + 显示/隐藏小眼睛 + 一键「读取当前 Clash 订阅」），自研不失焦液态翡翠开关 AegisToggleSwitch 与陶瓷滑块终端选择器。
+   - 设置面板采用 580×700 固定三区架构（固定顶底栏 + 四卡），支持多订阅白名单 allowedProfiles（向下兼容旧单订阅配置自动迁移）：从 Clash 已导入订阅列表直接多选（带「当前使用」/「已允许」标识、一键「刷新列表」与「显示/隐藏地址」小眼睛）并支持「手动添加订阅地址」追加多条自定义规则（默认 SecureField 密文保护），配套自研不失焦液态翡翠开关 AegisToggleSwitch 与陶瓷滑块终端选择器。
 5. 完整落实第四章全部 9 个 Swift 源码模块的 Fail-Closed 9 重检测、双端强制锁定（桌面端 Claude.app + ~/.local/share/claude/versions/* 全版本无竞态瞬时解锁）、五层看门狗与两阶段原子断流，以及内置 --self-test / --test-fast-watchdog / --test-gate-cutoff / --test-lifecycle / --live-check 验收套件。
 6. 视觉与功能双验收：
    - 跑通全部编译、签名校验与内置测试（0 failure）；

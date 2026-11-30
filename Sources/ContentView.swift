@@ -16,6 +16,15 @@ final class GuardViewModel: ObservableObject {
     @Published var settingsMinScoreText: String = "85"
     @Published var settingsMaxLatencyText: String = "6000"
     @Published var revealSubscriptionURL: Bool = false
+    @Published var availableClashProfiles: [ClashProfileInfo] = []
+    @Published var showManualSubscriptionForm: Bool = false
+    @Published var manualSubURL: String = ""
+    @Published var manualSubHost: String = ""
+    @Published var manualSubName: String = ""
+    @Published var manualSubUID: String = ""
+    @Published var isProbingExitForSetup: Bool = false
+    @Published var setupProbeMessage: String? = nil
+    @Published var setupProbeIsError: Bool = false
     @Published var lastErrorBanner: String? = nil
     @Published var needsAppManagementPermission: Bool = false
     @Published var isOriginalClaudeLocked: Bool = ClaudeAppLock.isLocked()
@@ -99,25 +108,135 @@ final class GuardViewModel: ObservableObject {
 
     func openSettingsSheet() {
         settingsDraft = config
+        settingsDraft.allowedProfiles = config.effectiveAllowedProfiles
         settingsMinScoreText = String(Int(config.minScore))
         settingsMaxLatencyText = String(config.maxLatencyMs)
         revealSubscriptionURL = false
+        setupProbeMessage = nil
+        setupProbeIsError = false
+        clearManualSubscriptionInputs()
+        if !isPreviewMode {
+            refreshAvailableClashProfiles()
+        }
+        showManualSubscriptionForm = availableClashProfiles.isEmpty && settingsDraft.allowedProfiles.isEmpty
         showSettings = true
     }
 
-    func fillCurrentSubscriptionFromClash() {
-        if let url = env.currentProfileURL, !url.isEmpty {
-            settingsDraft.expectedProfileURL = url
+    func refreshAvailableClashProfiles() {
+        let fresh = ClashDetector.readAvailableProfiles(preferredClient: env.clientType)
+        if !fresh.isEmpty {
+            availableClashProfiles = fresh
+        } else {
+            availableClashProfiles = env.availableProfiles
         }
-        if let host = env.currentProfileHost, !host.isEmpty {
-            settingsDraft.expectedProfileHost = host
+    }
+
+    func probeCurrentExitInSettings() {
+        guard !isPreviewMode, !isProbingExitForSetup else { return }
+        isProbingExitForSetup = true
+        setupProbeMessage = nil
+        setupProbeIsError = false
+        let draftCopy = settingsDraft
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = CheckEngine.probeCurrentExitForSetup(config: draftCopy)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isProbingExitForSetup = false
+                switch result {
+                case .success(let info):
+                    self.settingsDraft.expectedIP = info.ip
+                    self.settingsDraft.expectedCountry = info.country
+                    let nodeSuffix = info.node.map { " · \($0)" } ?? ""
+                    self.setupProbeIsError = false
+                    self.setupProbeMessage = "已读取代理出口：\(IPMasker.maskPublicIPs(info.ip)) · \(info.country) (\(info.colo))\(nodeSuffix)，点下方保存即可生效"
+                case .failure(let err):
+                    self.setupProbeIsError = true
+                    self.setupProbeMessage = err.localizedDescription
+                }
+            }
         }
-        if let uid = env.currentProfileUID, !uid.isEmpty {
-            settingsDraft.expectedProfileUID = uid
+    }
+
+    func clearManualSubscriptionInputs() {
+        manualSubURL = ""
+        manualSubHost = ""
+        manualSubName = ""
+        manualSubUID = ""
+    }
+
+    func isClashProfileSelected(_ profile: ClashProfileInfo) -> Bool {
+        settingsDraft.allowedProfiles.contains { $0.matchesClashProfileSelection(profile) }
+    }
+
+    func toggleClashProfileSelection(_ profile: ClashProfileInfo) {
+        if isClashProfileSelected(profile) {
+            settingsDraft.allowedProfiles.removeAll { $0.matchesClashProfileSelection(profile) }
+        } else {
+            settingsDraft.allowedProfiles.append(AllowedSubscriptionProfile(from: profile))
         }
-        if let name = env.currentProfileName, !name.isEmpty {
-            settingsDraft.expectedProfileName = name
+    }
+
+    var manualAllowedProfiles: [AllowedSubscriptionProfile] {
+        settingsDraft.allowedProfiles.filter { entry in
+            !availableClashProfiles.contains { entry.matchesClashProfileSelection($0) }
         }
+    }
+
+    var canCommitManualSubscription: Bool {
+        !manualSubURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !manualSubHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !manualSubName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !manualSubUID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func commitManualSubscription() {
+        let url = manualSubURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        var host = manualSubHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        if host.isEmpty && !url.isEmpty, let parsedHost = URLComponents(string: url)?.host, !parsedHost.isEmpty {
+            host = parsedHost
+        }
+        let name = manualSubName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let uid = manualSubUID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let entry = AllowedSubscriptionProfile(url: url, host: host, name: name, uid: uid)
+        guard entry.isConfigured else { return }
+
+        let normURL = CheckEngine.normalizeSubscriptionURL(entry.url)
+        let alreadyExists = settingsDraft.allowedProfiles.contains { existing in
+            if !normURL.isEmpty {
+                return CheckEngine.normalizeSubscriptionURL(existing.url) == normURL
+            }
+            return existing.uid == entry.uid
+                && existing.host.lowercased() == entry.host.lowercased()
+                && existing.name == entry.name
+        }
+        if !alreadyExists {
+            settingsDraft.allowedProfiles.append(entry)
+        }
+        clearManualSubscriptionInputs()
+        showManualSubscriptionForm = false
+    }
+
+    func removeAllowedProfile(id: UUID) {
+        settingsDraft.allowedProfiles.removeAll { $0.id == id }
+    }
+
+    func addCurrentSubscriptionFromClash() {
+        if let current = availableClashProfiles.first(where: \.isCurrent) {
+            if !isClashProfileSelected(current) {
+                settingsDraft.allowedProfiles.append(AllowedSubscriptionProfile(from: current))
+            }
+            return
+        }
+        let entry = AllowedSubscriptionProfile(
+            url: env.currentProfileURL ?? "",
+            host: env.currentProfileHost ?? "",
+            name: env.currentProfileName ?? "",
+            uid: env.currentProfileUID ?? ""
+        )
+        guard entry.isConfigured else { return }
+        settingsDraft.allowedProfiles.append(entry)
+        settingsDraft.normalizeAndSyncAllowedProfiles()
     }
 
     var completedCount: Int {
@@ -261,6 +380,9 @@ final class GuardViewModel: ObservableObject {
                 onEnvironmentDetected: { detected in
                     DispatchQueue.main.async {
                         self?.env = detected
+                        if !detected.availableProfiles.isEmpty {
+                            self?.availableClashProfiles = detected.availableProfiles
+                        }
                     }
                 },
                 onItemUpdate: { updated in
@@ -342,6 +464,9 @@ final class GuardViewModel: ObservableObject {
     }
 
     func saveSettingsDraftAndRecheck() {
+        if canCommitManualSubscription {
+            commitManualSubscription()
+        }
         var updated = settingsDraft
         if let parsedScore = Double(settingsMinScoreText.trimmingCharacters(in: .whitespaces)),
            parsedScore.isFinite, parsedScore >= 0, parsedScore <= 100 {
@@ -351,12 +476,7 @@ final class GuardViewModel: ObservableObject {
            parsedLat >= 200, parsedLat <= 60000 {
             updated.maxLatencyMs = parsedLat
         }
-        // Automatically sync host from full subscription URL if provided
-        let cleanURL = updated.expectedProfileURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        updated.expectedProfileURL = cleanURL
-        if !cleanURL.isEmpty, let host = URLComponents(string: cleanURL)?.host, !host.isEmpty {
-            updated.expectedProfileHost = host
-        }
+        updated.normalizeAndSyncAllowedProfiles()
         saveConfigAndRecheck(updated)
     }
 
@@ -707,44 +827,44 @@ struct ContentView: View {
 
             VStack(spacing: 12) {
                 // Native traffic-light clearance
-                Color.clear.frame(height: 24)
+                Color.clear.frame(height: 22)
 
                 // Brand Identity Header
-                HStack(spacing: 11) {
+                HStack(spacing: 12) {
                     if let img = GuardBrandIcon.markImage {
                         Image(nsImage: img)
                             .resizable()
                             .interpolation(.high)
                             .scaledToFit()
-                            .frame(width: 39, height: 39)
-                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .frame(width: 48, height: 48)
+                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
                                     .stroke(
                                         theme.isDark ? Color.white.opacity(0.18) : Color.white.opacity(0.85),
                                         lineWidth: 0.85
                                     )
                             )
                             .shadow(
-                                color: theme.isDark ? theme.brandTeal.opacity(0.32) : theme.brandTeal.opacity(0.18),
-                                radius: theme.isDark ? 9 : 6,
+                                color: theme.isDark ? theme.brandTeal.opacity(0.34) : theme.brandTeal.opacity(0.20),
+                                radius: theme.isDark ? 10 : 7,
                                 x: 0,
                                 y: 3
                             )
                     }
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 3) {
                         Text("Claude 安全启动")
-                            .font(.system(size: 15.5, weight: .bold, design: .rounded))
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
                             .foregroundColor(theme.primaryText)
                         HStack(spacing: 5) {
                             Text("AEGIS GATE")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .font(.system(size: 9.2, weight: .bold, design: .monospaced))
                                 .tracking(1.1)
                                 .foregroundColor(theme.brandTeal)
                             Circle()
                                 .fill(theme.tertiaryText.opacity(0.6))
                                 .frame(width: 3, height: 3)
-                            Text("v2.3")
+                            Text("v2.4")
                                 .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                                 .foregroundColor(theme.tertiaryText)
                         }
@@ -1510,6 +1630,60 @@ struct ContentView: View {
                 .padding(.vertical, 8.5)
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.crimson.opacity(theme.isDark ? 0.13 : 0.075)))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.crimson.opacity(0.30), lineWidth: 0.8))
+            } else if !vm.config.isSetupComplete {
+                HStack(spacing: 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(theme.brandTeal.opacity(theme.isDark ? 0.20 : 0.12))
+                            .frame(width: 28, height: 28)
+                        Image(systemName: "wand.and.stars")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(theme.brandTeal)
+                    }
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text("首次使用？2 步完成安全门禁配置")
+                            .font(.system(size: 11.8, weight: .bold))
+                            .foregroundColor(theme.primaryText)
+                        Text("在设置中一键读取当前 Clash 代理出口 IP，并勾选允许的订阅白名单即可就绪")
+                            .font(.system(size: 10.6))
+                            .foregroundColor(theme.secondaryText)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 6)
+                    Button {
+                        vm.openSettingsSheet()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("立即配置")
+                                .font(.system(size: 11, weight: .semibold))
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 9.5, weight: .bold))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5.5)
+                        .background(
+                            Capsule().fill(
+                                LinearGradient(
+                                    colors: [theme.ctaStart, theme.ctaEnd],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                        )
+                    }
+                    .buttonStyle(TactileScaleStyle())
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8.5)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(theme.brandTeal.opacity(theme.isDark ? 0.12 : 0.07))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(theme.brandTeal.opacity(0.32), lineWidth: 0.85)
+                )
             }
         }
     }
@@ -1751,7 +1925,7 @@ struct SettingsSheet: View {
 
             // 2. Scrollable Middle Body (Fits comfortably with zero clipping)
             ScrollView(.vertical, showsIndicators: true) {
-                VStack(spacing: 11) {
+                VStack(spacing: 9.5) {
                     // Card 1: Theme Appearance
                     settingsCard(title: "界面主题", icon: "sparkles") {
                         HStack(spacing: 10) {
@@ -1809,12 +1983,38 @@ struct SettingsSheet: View {
                     }
 
                     // Card 2: Exit IP & Reputation
-                    settingsCard(title: "出口与声誉校验", icon: "network.badge.shield.half.filled") {
-                        VStack(spacing: 8) {
+                    settingsCard(
+                        title: "出口与声誉校验",
+                        icon: "network.badge.shield.half.filled",
+                        trailingActionTitle: vm.isProbingExitForSetup ? "探测中..." : "读取当前代理出口",
+                        trailingActionIcon: vm.isProbingExitForSetup ? "hourglass" : "wand.and.stars",
+                        trailingAction: {
+                            vm.probeCurrentExitInSettings()
+                        }
+                    ) {
+                        VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 10) {
-                                settingsField("期望出口 IPv4", placeholder: "例如 198.51.100.10", text: $vm.settingsDraft.expectedIP)
+                                settingsField("期望出口 IPv4", placeholder: "例如 198.51.100.10（可点右上角自动读取）", text: $vm.settingsDraft.expectedIP)
                                 settingsField("期望国家代码", placeholder: "JP", text: $vm.settingsDraft.expectedCountry)
                                     .frame(width: 112)
+                            }
+                            if let msg = vm.setupProbeMessage {
+                                HStack(spacing: 5.5) {
+                                    Image(systemName: vm.setupProbeIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                                        .font(.system(size: 10.5))
+                                        .foregroundColor(vm.setupProbeIsError ? theme.amber : theme.emerald)
+                                    Text(IPMasker.maskPublicIPs(msg))
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .foregroundColor(vm.setupProbeIsError ? theme.amber : theme.emerald)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5.5)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill((vm.setupProbeIsError ? theme.amber : theme.emerald).opacity(theme.isDark ? 0.14 : 0.085))
+                                )
                             }
                             HStack(spacing: 10) {
                                 settingsField("最低信任分 (0–100)", placeholder: "85", text: $vm.settingsMinScoreText)
@@ -1823,52 +2023,152 @@ struct SettingsSheet: View {
                         }
                     }
 
-                    // Card 3: Configurable Subscription URL & Proxy Policy
+                    // Card 3: Multi-Select Subscription Whitelist & Proxy Policy
                     settingsCard(
-                        title: "订阅地址与代理策略",
+                        title: "订阅白名单（支持多选）与代理策略",
                         icon: "lock.shield",
-                        trailingActionTitle: vm.env.currentProfileURL != nil ? "读取当前 Clash 订阅" : nil,
+                        trailingActionTitle: "刷新列表",
+                        trailingActionIcon: "arrow.clockwise",
                         trailingAction: {
-                            vm.fillCurrentSubscriptionFromClash()
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                vm.refreshAvailableClashProfiles()
+                            }
                         }
                     ) {
-                        VStack(spacing: 8.5) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack {
-                                    Text("指定订阅地址（URL，优先精确核验）")
-                                        .font(.system(size: 10.5, weight: .medium))
-                                        .foregroundColor(theme.secondaryText)
-                                    Spacer()
+                        VStack(alignment: .leading, spacing: 9) {
+                            // Summary + URL reveal toggle
+                            HStack(spacing: 8) {
+                                let allowedCount = vm.settingsDraft.allowedProfiles.count
+                                HStack(spacing: 4.5) {
+                                    Circle()
+                                        .fill(allowedCount > 0 ? theme.emerald : theme.amber)
+                                        .frame(width: 6, height: 6)
+                                    Text(allowedCount > 0 ? "已允许 \(allowedCount) 个订阅" : "未配置订阅（默认拦截）")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundColor(allowedCount > 0 ? theme.emerald : theme.amber)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(
+                                    Capsule().fill(
+                                        (allowedCount > 0 ? theme.emerald : theme.amber)
+                                            .opacity(theme.isDark ? 0.16 : 0.10)
+                                    )
+                                )
+
+                                if allowedCount == 0 && (vm.availableClashProfiles.contains(where: \.isCurrent) || vm.env.currentProfileUID != nil) {
                                     Button {
-                                        vm.revealSubscriptionURL.toggle()
-                                    } label: {
-                                        HStack(spacing: 3) {
-                                            Image(systemName: vm.revealSubscriptionURL ? "eye.slash" : "eye")
-                                                .font(.system(size: 10))
-                                            Text(vm.revealSubscriptionURL ? "隐藏" : "显示")
-                                                .font(.system(size: 10, weight: .medium))
+                                        withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
+                                            vm.addCurrentSubscriptionFromClash()
                                         }
-                                        .foregroundColor(theme.brandGlacier)
+                                    } label: {
+                                        Text("一键勾选当前")
+                                            .font(.system(size: 10.2, weight: .semibold))
+                                            .foregroundColor(theme.brandTeal)
+                                            .padding(.horizontal, 7.5)
+                                            .padding(.vertical, 2.5)
+                                            .background(Capsule().fill(theme.brandTeal.opacity(theme.isDark ? 0.18 : 0.11)))
                                     }
                                     .buttonStyle(.plain)
+                                } else {
+                                    Text("切换任一已选订阅均可通过")
+                                        .font(.system(size: 10.2))
+                                        .foregroundColor(theme.tertiaryText)
+                                        .lineLimit(1)
                                 }
-                                Group {
-                                    if vm.revealSubscriptionURL {
-                                        TextField("http://<订阅服务器>:<端口>/sub-...", text: $vm.settingsDraft.expectedProfileURL)
-                                    } else {
-                                        SecureField("http://<订阅服务器>:<端口>/sub-...", text: $vm.settingsDraft.expectedProfileURL)
+
+                                Spacer()
+
+                                Button {
+                                    vm.revealSubscriptionURL.toggle()
+                                } label: {
+                                    HStack(spacing: 3) {
+                                        Image(systemName: vm.revealSubscriptionURL ? "eye.slash" : "eye")
+                                            .font(.system(size: 10))
+                                        Text(vm.revealSubscriptionURL ? "隐藏地址" : "显示地址")
+                                            .font(.system(size: 10.2, weight: .medium))
                                     }
+                                    .foregroundColor(theme.brandGlacier)
                                 }
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 11.5, design: .monospaced))
+                                .buttonStyle(.plain)
                             }
 
-                            HStack(spacing: 10) {
-                                settingsField("订阅服务器 IP/域名（回退匹配）", placeholder: "自动从订阅地址提取", text: $vm.settingsDraft.expectedProfileHost)
-                                settingsField("指定订阅名称", placeholder: "可选", text: $vm.settingsDraft.expectedProfileName)
-                                    .frame(width: 145)
-                                settingsField("订阅 UID", placeholder: "可选", text: $vm.settingsDraft.expectedProfileUID)
-                                    .frame(width: 120)
+                            // 1) Multi-select from detected Clash Verge / Mihomo Party subscriptions
+                            if !vm.availableClashProfiles.isEmpty {
+                                VStack(alignment: .leading, spacing: 5.5) {
+                                    Text("从 Clash 已导入订阅多选")
+                                        .font(.system(size: 10.2, weight: .semibold))
+                                        .foregroundColor(theme.secondaryText)
+
+                                    VStack(spacing: 5.5) {
+                                        ForEach(vm.availableClashProfiles) { profile in
+                                            clashSubscriptionOptionRow(profile)
+                                        }
+                                    }
+                                }
+                            } else {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "info.circle")
+                                        .font(.system(size: 10.5))
+                                        .foregroundColor(theme.tertiaryText)
+                                    Text("未读取到本地 Clash 订阅列表，可直接在下方手动添加多个订阅")
+                                        .font(.system(size: 10.5))
+                                        .foregroundColor(theme.secondaryText)
+                                }
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 6.5)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(RoundedRectangle(cornerRadius: 8.5, style: .continuous).fill(theme.cardSubtle))
+                            }
+
+                            // 2) Manual / extra entries not in current Clash profiles.yaml
+                            if !vm.manualAllowedProfiles.isEmpty {
+                                VStack(alignment: .leading, spacing: 5.5) {
+                                    Text("手动添加的白名单订阅")
+                                        .font(.system(size: 10.2, weight: .semibold))
+                                        .foregroundColor(theme.secondaryText)
+
+                                    VStack(spacing: 5.5) {
+                                        ForEach(vm.manualAllowedProfiles) { entry in
+                                            manualAllowedSubscriptionRow(entry)
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 3) Inline toggle + form to manually add additional subscription URLs
+                            if vm.showManualSubscriptionForm {
+                                manualSubscriptionAddForm
+                                    .transition(.opacity.combined(with: .move(edge: .top)))
+                            } else {
+                                Button {
+                                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                        vm.showManualSubscriptionForm = true
+                                    }
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "plus.circle.fill")
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                        Text("手动添加订阅地址")
+                                            .font(.system(size: 11, weight: .semibold))
+                                    }
+                                    .foregroundColor(theme.brandGlacier)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5.5)
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .fill(theme.brandGlacier.opacity(theme.isDark ? 0.13 : 0.075))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .strokeBorder(
+                                                theme.brandGlacier.opacity(0.32),
+                                                style: StrokeStyle(lineWidth: 0.85, dash: [4, 3])
+                                            )
+                                    )
+                                }
+                                .buttonStyle(TactileScaleStyle())
                             }
 
                             Rectangle().fill(theme.divider).frame(height: 0.7).padding(.vertical, 1)
@@ -1974,8 +2274,250 @@ struct SettingsSheet: View {
             .padding(.vertical, 12)
             .background(theme.cardSurface)
         }
-        .frame(width: 560, height: 696)
+        .frame(width: 580, height: 720)
         .background(theme.stageCanvas)
+    }
+
+    private func subscriptionDisplaySubtitle(url: String, host: String) -> String {
+        let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedURL.isEmpty {
+            return vm.revealSubscriptionURL ? trimmedURL : CheckEngine.maskSubscriptionURL(trimmedURL)
+        }
+        let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedHost.isEmpty {
+            let hostText = vm.revealSubscriptionURL ? trimmedHost : IPMasker.maskPublicIPs(trimmedHost)
+            return "按服务器匹配：\(hostText)"
+        }
+        return "按订阅 UID / 名称匹配"
+    }
+
+    private func clashSubscriptionOptionRow(_ profile: ClashProfileInfo) -> some View {
+        let selected = vm.isClashProfileSelected(profile)
+        return Button {
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
+                vm.toggleClashProfileSelection(profile)
+            }
+        } label: {
+            HStack(spacing: 9.5) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                        .fill(
+                            selected
+                                ? LinearGradient(colors: [theme.ctaStart, theme.brandTeal], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                : LinearGradient(colors: [theme.cardSurface, theme.cardSurface], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        )
+                        .frame(width: 18, height: 18)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                .stroke(selected ? Color.white.opacity(0.22) : theme.cardBorder, lineWidth: 0.9)
+                        )
+                    if selected {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(.white)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5.5) {
+                        Text(profile.displayName)
+                            .font(.system(size: 11.8, weight: selected ? .bold : .semibold))
+                            .foregroundColor(theme.primaryText)
+                            .lineLimit(1)
+
+                        if profile.isCurrent {
+                            Text("当前使用")
+                                .font(.system(size: 9.2, weight: .bold))
+                                .foregroundColor(theme.brandGlacier)
+                                .padding(.horizontal, 5.5)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(theme.brandGlacier.opacity(theme.isDark ? 0.19 : 0.11)))
+                        }
+
+                        if !profile.uid.isEmpty {
+                            Text(profile.uid)
+                                .font(.system(size: 9.6, weight: .medium, design: .monospaced))
+                                .foregroundColor(theme.tertiaryText)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    Text(subscriptionDisplaySubtitle(url: profile.url, host: profile.host))
+                        .font(.system(size: 10.2, design: .monospaced))
+                        .foregroundColor(theme.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+
+                Spacer(minLength: 4)
+
+                if selected {
+                    Text("已允许")
+                        .font(.system(size: 9.8, weight: .semibold))
+                        .foregroundColor(theme.emerald)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(theme.emerald.opacity(theme.isDark ? 0.16 : 0.10)))
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6.5)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(selected ? theme.brandTeal.opacity(theme.isDark ? 0.13 : 0.075) : theme.cardSubtle)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(selected ? theme.brandTeal.opacity(0.46) : theme.cardBorder.opacity(0.60), lineWidth: selected ? 1.05 : 0.75)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func manualAllowedSubscriptionRow(_ entry: AllowedSubscriptionProfile) -> some View {
+        HStack(spacing: 9) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                    .fill(theme.brandGlacier.opacity(theme.isDark ? 0.22 : 0.13))
+                    .frame(width: 18, height: 18)
+                Image(systemName: "link")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundColor(theme.brandGlacier)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5.5) {
+                    Text(entry.displayTitle)
+                        .font(.system(size: 11.6, weight: .semibold))
+                        .foregroundColor(theme.primaryText)
+                        .lineLimit(1)
+                    Text("手动")
+                        .font(.system(size: 9.2, weight: .semibold))
+                        .foregroundColor(theme.secondaryText)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(theme.badgeBackground))
+                    if !entry.uid.isEmpty {
+                        Text(entry.uid)
+                            .font(.system(size: 9.5, design: .monospaced))
+                            .foregroundColor(theme.tertiaryText)
+                            .lineLimit(1)
+                    }
+                }
+                Text(subscriptionDisplaySubtitle(url: entry.url, host: entry.effectiveHost))
+                    .font(.system(size: 10.2, design: .monospaced))
+                    .foregroundColor(theme.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            Spacer(minLength: 4)
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    vm.removeAllowedProfile(id: entry.id)
+                }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 13.5))
+                    .foregroundColor(theme.tertiaryText)
+            }
+            .buttonStyle(.plain)
+            .help("从白名单移除此订阅")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7.5)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(theme.brandGlacier.opacity(theme.isDark ? 0.10 : 0.055))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(theme.brandGlacier.opacity(0.32), lineWidth: 0.85)
+        )
+    }
+
+    private var manualSubscriptionAddForm: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("新增自定义订阅规则")
+                    .font(.system(size: 10.8, weight: .bold))
+                    .foregroundColor(theme.primaryText)
+                Spacer()
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        vm.clearManualSubscriptionInputs()
+                        vm.showManualSubscriptionForm = false
+                    }
+                } label: {
+                    Text("收起")
+                        .font(.system(size: 10.2, weight: .medium))
+                        .foregroundColor(theme.secondaryText)
+                }
+                .buttonStyle(.plain)
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("订阅地址（URL，优先精确核验）")
+                    .font(.system(size: 10.2, weight: .medium))
+                    .foregroundColor(theme.secondaryText)
+                Group {
+                    if vm.revealSubscriptionURL {
+                        TextField("http://<订阅服务器>:<端口>/sub-...", text: $vm.manualSubURL)
+                    } else {
+                        SecureField("http://<订阅服务器>:<端口>/sub-...", text: $vm.manualSubURL)
+                    }
+                }
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 11.4, design: .monospaced))
+            }
+
+            HStack(spacing: 8) {
+                settingsField("名称（可选）", placeholder: "例如 专线-主线路", text: $vm.manualSubName)
+                    .frame(width: 145)
+                settingsField("服务器 IP/域名（回退）", placeholder: "自动提取", text: $vm.manualSubHost)
+                settingsField("UID（可选）", placeholder: "可选", text: $vm.manualSubUID)
+                    .frame(width: 115)
+            }
+
+            HStack {
+                Spacer()
+                Button {
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
+                        vm.commitManualSubscription()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("添加到白名单")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundColor(vm.canCommitManualSubscription ? .white : theme.tertiaryText)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                            .fill(
+                                vm.canCommitManualSubscription
+                                    ? LinearGradient(colors: [theme.ctaStart, theme.ctaEnd], startPoint: .leading, endPoint: .trailing)
+                                    : LinearGradient(colors: [theme.recessedTrack, theme.recessedTrack], startPoint: .leading, endPoint: .trailing)
+                            )
+                    )
+                }
+                .buttonStyle(TactileScaleStyle())
+                .disabled(!vm.canCommitManualSubscription)
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(theme.cardSubtle)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(theme.cardBorder, lineWidth: 0.8)
+        )
     }
 
     private func switchRow(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
@@ -1997,6 +2539,7 @@ struct SettingsSheet: View {
         title: String,
         icon: String,
         trailingActionTitle: String? = nil,
+        trailingActionIcon: String = "arrow.down.doc",
         trailingAction: (() -> Void)? = nil,
         @ViewBuilder content: () -> Content
     ) -> some View {
@@ -2012,7 +2555,7 @@ struct SettingsSheet: View {
                 if let actionTitle = trailingActionTitle, let action = trailingAction {
                     Button(action: action) {
                         HStack(spacing: 3.5) {
-                            Image(systemName: "arrow.down.doc")
+                            Image(systemName: trailingActionIcon)
                                 .font(.system(size: 9.5, weight: .semibold))
                             Text(actionTitle)
                                 .font(.system(size: 10.2, weight: .semibold))
@@ -2027,7 +2570,8 @@ struct SettingsSheet: View {
             }
             content()
         }
-        .padding(12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12.5, style: .continuous).fill(theme.cardSurface))
         .overlay(RoundedRectangle(cornerRadius: 12.5, style: .continuous).stroke(theme.cardBorder, lineWidth: 0.8))

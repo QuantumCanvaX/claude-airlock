@@ -11,6 +11,8 @@ final class GuardLogger {
 
     private static let sanitizePatterns: [(NSRegularExpression, String)] = {
         let specs: [(String, String)] = [
+            // 0. Redact embedded URL userinfo credentials (https://user:pass@host)
+            (#"(https?://)[^\s"'<>/@]+@"#, "$1***REDACTED***@"),
             // 1. Redact query strings on any URL (tokens/subscriptions)
             (#"(https?://[^\s"'<>?]+)\?[^\s"'<>]+"#, "$1?***REDACTED***"),
             // 1b. Redact subscription token path segments (e.g. /sub-xxxx, /subscribe/xxxx)
@@ -33,13 +35,19 @@ final class GuardLogger {
         self.formatter = f
     }
 
-    /// Redacts sensitive query strings, Authorization Bearer/Basic headers, standalone Bearer/Basic tokens,
-    /// subscription URLs, passwords, API keys, cookies, and secrets.
+    /// Redacts sensitive URL userinfo/query strings, subscription token paths, Authorization Bearer/Basic headers,
+    /// standalone Bearer/Basic tokens, passwords, API keys, cookies, secrets, public IPv4/IPv6 addresses,
+    /// and the current user's home directory path.
     static func sanitize(_ text: String) -> String {
         var out = text
         for (regex, replacement) in sanitizePatterns {
             let range = NSRange(out.startIndex..<out.endIndex, in: out)
             out = regex.stringByReplacingMatches(in: out, options: [], range: range, withTemplate: replacement)
+        }
+        out = IPMasker.maskPublicIPs(out)
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if !home.isEmpty && home != "/" && out.contains(home) {
+            out = out.replacingOccurrences(of: home, with: "~")
         }
         return out
     }

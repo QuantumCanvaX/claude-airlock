@@ -795,7 +795,7 @@ struct ClaudeGuardMain {
         }
 
         print("==================================================")
-        print("T2: 确定性 25 场景检查与按主机外联计数测试 (--self-test)")
+        print("T2: 确定性 29 场景检查与按主机外联计数测试 (--self-test)")
         print("==================================================")
 
         var baseConfig = GuardConfig()
@@ -1404,11 +1404,184 @@ struct ClaudeGuardMain {
             }
         }
 
+        // S23: Multi-subscription allowlist accepts 1st & 2nd whitelisted URLs
+        clearCache()
+        do {
+            var multiCfg = baseConfig
+            multiCfg.allowedProfiles = [
+                AllowedSubscriptionProfile(
+                    url: "http://198.51.100.10:8080/sub-alpha-secret111",
+                    host: "198.51.100.10",
+                    name: "Sub-A",
+                    uid: "UID_A"
+                ),
+                AllowedSubscriptionProfile(
+                    url: "http://198.51.100.20:8080/sub-beta-secret222",
+                    host: "198.51.100.20",
+                    name: "Sub-B",
+                    uid: "UID_B"
+                )
+            ]
+            multiCfg.normalizeAndSyncAllowedProfiles()
+            let rec = OutboundAttemptRecorder()
+            var envB = makeHealthyEnv(profileUID: "UID_B", profileName: "Sub-B")
+            envB.currentProfileHost = "198.51.100.20"
+            envB.currentProfileURL = "http://198.51.100.20:8080/sub-beta-secret222"
+            verify("S23", config: multiCfg, env: envB, deps: makeDeps(env: envB, recorder: rec), recorder: rec,
+                   expectFailed: [], expectPassed: [1, 2, 3, 4, 5, 6, 7, 8, 9]) { items, _ in
+                guard items[1].title.contains("2 项") else { return "#2 title must show 2 项, got \(items[1].title)" }
+                guard !items[1].detail.contains("secret222") else { return "#2 detail must not leak raw subscription token" }
+                var envA = envB
+                envA.currentProfileUID = "UID_A"
+                envA.currentProfileName = "Sub-A"
+                envA.currentProfileHost = "198.51.100.10"
+                envA.currentProfileURL = "http://198.51.100.10:8080/sub-alpha-secret111"
+                let evalA = CheckEngine.evaluateSubscription(env: envA, config: multiCfg)
+                guard evalA.ok else { return "1st whitelisted subscription must also pass: \(evalA.detail)" }
+                return nil
+            }
+        }
+
+        // S24: Multi-subscription allowlist rejects non-whitelisted 3rd subscription & redacts tokens
+        clearCache()
+        do {
+            var multiCfg = baseConfig
+            multiCfg.allowedProfiles = [
+                AllowedSubscriptionProfile(
+                    url: "http://198.51.100.10:8080/sub-alpha-secret111",
+                    host: "198.51.100.10",
+                    name: "Sub-A",
+                    uid: "UID_A"
+                ),
+                AllowedSubscriptionProfile(
+                    url: "http://198.51.100.20:8080/sub-beta-secret222",
+                    host: "198.51.100.20",
+                    name: "Sub-B",
+                    uid: "UID_B"
+                )
+            ]
+            multiCfg.normalizeAndSyncAllowedProfiles()
+            let rec = OutboundAttemptRecorder()
+            var envOther = makeHealthyEnv(profileUID: "UID_C", profileName: "Sub-C")
+            envOther.currentProfileHost = "198.51.100.30"
+            envOther.currentProfileURL = "http://198.51.100.30:8080/sub-gamma-secret333"
+            verify("S24", config: multiCfg, env: envOther, deps: makeDeps(env: envOther, recorder: rec), recorder: rec,
+                   expectFailed: [2], expectPassed: [1, 3, 4, 5, 6, 7, 8, 9]) { items, _ in
+                let detail = items[1].detail
+                guard detail.contains("不匹配") else { return "#2 detail must mention 不匹配" }
+                guard !detail.contains("secret111") && !detail.contains("secret222") && !detail.contains("secret333") else {
+                    return "#2 detail leaked raw token: \(detail)"
+                }
+                guard !LaunchGatePolicy.canSafeLaunch(isChecking: false, items: items) else { return "canSafeLaunch must be false" }
+                return nil
+            }
+        }
+
+        // S25: Clash profiles.yaml multi-profile parsing & legacy JSON migration
+        clearCache()
+        do {
+            let sampleYAML = """
+            current: UID_TWO
+            items:
+            - uid: Merge
+              type: merge
+              name: null
+              file: Merge.yaml
+            - uid: UID_ONE
+              type: remote
+              name: Line-One
+              url: http://198.51.100.10:8080/sub-one-111111
+              selected:
+              - name: GLOBAL
+                now: JP-NODE-1
+              option:
+                merge: Merge
+            - uid: UID_TWO
+              type: remote
+              name: Line-Two
+              url: http://198.51.100.20:8080/sub-two-222222
+              selected:
+              - name: GLOBAL
+                now: JP-NODE-2
+            """
+            let parsed = ClashDetector.parseVergeProfiles(sampleYAML)
+            let legacyJSON = #"{"expectedIP":"203.0.113.209","expectedProfileURL":"http://198.51.100.10:8080/sub-one-111111","expectedProfileHost":"198.51.100.10","expectedProfileName":"Line-One","expectedProfileUID":"UID_ONE"}"#
+            let migrated = try? JSONDecoder().decode(GuardConfig.self, from: Data(legacyJSON.utf8))
+            let emptyExplicitJSON = #"{"expectedIP":"203.0.113.209","allowedProfiles":[]}"#
+            let emptyDecoded = try? JSONDecoder().decode(GuardConfig.self, from: Data(emptyExplicitJSON.utf8))
+
+            let rec = OutboundAttemptRecorder()
+            let env = makeHealthyEnv()
+            verify("S25", env: env, deps: makeDeps(env: env, recorder: rec), recorder: rec,
+                   expectFailed: [], expectPassed: [1, 2, 3, 4, 5, 6, 7, 8, 9]) { _, _ in
+                guard parsed.uid == "UID_TWO",
+                      parsed.name == "Line-Two",
+                      parsed.host == "198.51.100.20",
+                      parsed.url == "http://198.51.100.20:8080/sub-two-222222" else {
+                    return "current profile mismatch: \(parsed)"
+                }
+                guard parsed.profiles.count == 2,
+                      parsed.profiles.map(\.uid) == ["UID_ONE", "UID_TWO"],
+                      parsed.profiles[0].name == "Line-One",
+                      !parsed.profiles[0].isCurrent,
+                      parsed.profiles[1].isCurrent else {
+                    return "available profiles mismatch: \(parsed.profiles)"
+                }
+                guard let migrated, migrated.allowedProfiles.count == 1,
+                      migrated.allowedProfiles[0].uid == "UID_ONE",
+                      migrated.allowedProfiles[0].url == "http://198.51.100.10:8080/sub-one-111111" else {
+                    return "legacy JSON auto-migration failed"
+                }
+                guard let emptyDecoded, emptyDecoded.effectiveAllowedProfiles.isEmpty else {
+                    return "empty explicit allowedProfiles must fail closed"
+                }
+                let emptyEval = CheckEngine.evaluateSubscription(env: env, config: emptyDecoded)
+                guard !emptyEval.ok && !emptyEval.hasRule else {
+                    return "empty allowedProfiles must return ok=false, hasRule=false"
+                }
+                return nil
+            }
+        }
+
+        // S26: Onboarding probeCurrentExitForSetup fails closed on direct mode, blocks restricted CN, and succeeds on valid overseas proxy
+        clearCache()
+        do {
+            let recDirect = OutboundAttemptRecorder()
+            let directEnv = makeHealthyEnv(mode: "direct")
+            let directRes = CheckEngine.probeCurrentExitForSetup(config: baseConfig, dependencies: makeDeps(env: directEnv, recorder: recDirect))
+
+            let recCN = OutboundAttemptRecorder()
+            let cnEnv = makeHealthyEnv()
+            let cnRes = CheckEngine.probeCurrentExitForSetup(config: baseConfig, dependencies: makeDeps(env: cnEnv, recorder: recCN, traceCountry: "CN"))
+
+            let recOK = OutboundAttemptRecorder()
+            let okEnv = makeHealthyEnv()
+            let okRes = CheckEngine.probeCurrentExitForSetup(config: baseConfig, dependencies: makeDeps(env: okEnv, recorder: recOK))
+
+            let recVerify = OutboundAttemptRecorder()
+            verify("S26", env: okEnv, deps: makeDeps(env: okEnv, recorder: recVerify), recorder: recVerify,
+                   expectFailed: [], expectPassed: [1, 2, 3, 4, 5, 6, 7, 8, 9]) { _, _ in
+                guard case .failure(.routeBlocked) = directRes, recDirect.totalCount() == 0 else {
+                    return "direct mode setup probe must block with 0 outbound attempts (got \(directRes), attempts=\(recDirect.totalCount()))"
+                }
+                guard case .failure(.restrictedRegion(_, let c)) = cnRes, c == "CN" else {
+                    return "restricted region setup probe must fail with restrictedRegion(CN), got \(cnRes)"
+                }
+                guard case .success(let info) = okRes,
+                      info.ip == "203.0.113.209",
+                      info.country == "JP",
+                      recOK.count(host: "claude.ai") == 1 else {
+                    return "healthy setup probe must return 203.0.113.209/JP via claude.ai, got \(okRes)"
+                }
+                return nil
+            }
+        }
+
         print("==================================================")
-        print("T2 总结: \(passedScenarios)/25 场景通过 | 失败数=\(failedScenarios.count)")
+        print("T2 总结: \(passedScenarios)/29 场景通过 | 失败数=\(failedScenarios.count)")
         for f in failedScenarios { print("  ! \(f)") }
         print("==================================================")
-        return (passedScenarios == 25 && failedScenarios.isEmpty) ? 0 : 1
+        return (passedScenarios == 29 && failedScenarios.isEmpty) ? 0 : 1
     }
 
     // MARK: - T3: Dual Watchdog Hot-Path, Monotonic Budget, IPMasker, Sanitize & 0600 (`--test-fast-watchdog`)
@@ -1618,8 +1791,9 @@ struct ClaudeGuardMain {
         }
         assertCheck("T3-3 IPMasker IPv4/IPv6/local/timestamp", maskAllOK)
 
-        // ④ GuardLogger.sanitize across 7 synthetic credential classes
+        // ④ GuardLogger.sanitize across credential classes, URL userinfo, public IPs, and home path
         let credSamples: [(label: String, raw: String, secret: String)] = [
+            ("url-userinfo", "fetch https://alice:SUPER_PASS_000@sub.example.com/sub", "SUPER_PASS_000"),
             ("url-query", "fetch https://sub.example.com/api?token=SUB_SECRET_111&flag=1", "SUB_SECRET_111"),
             ("auth-bearer", "Header Authorization: Bearer BEARER_HEADER_222 ok", "BEARER_HEADER_222"),
             ("auth-basic", "Header Authorization: Basic QVVUSF9CQVNJQ18zMzM= ok", "QVVUSF9CQVNJQ18zMzM="),
@@ -1636,7 +1810,18 @@ struct ClaudeGuardMain {
                 failures.append("sanitize[\(sample.label)] failed: \(clean)")
             }
         }
-        assertCheck("T3-4 GuardLogger.sanitize 7 credential classes", sanitizeOK)
+        let homePath = FileManager.default.homeDirectoryForCurrentUser.path
+        let ipAndHomeRaw = "出口=203.0.113.209 门禁=127.0.0.1:17897 目录=\(homePath)/projects/demo"
+        let ipAndHomeClean = GuardLogger.sanitize(ipAndHomeRaw)
+        if ipAndHomeClean.contains("203.0.113.209")
+            || !ipAndHomeClean.contains("***.***.113.209")
+            || !ipAndHomeClean.contains("127.0.0.1:17897")
+            || ipAndHomeClean.contains(homePath)
+            || !ipAndHomeClean.contains("~/projects/demo") {
+            sanitizeOK = false
+            failures.append("sanitize[ip+home] failed: \(ipAndHomeClean)")
+        }
+        assertCheck("T3-4 GuardLogger.sanitize credentials + public IP + home path", sanitizeOK)
 
         // ⑤ Atomic 0600 write + log 0600 + live path write-protection
         do {

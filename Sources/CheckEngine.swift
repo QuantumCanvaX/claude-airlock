@@ -394,7 +394,7 @@ enum CheckEngine {
             let path = comps.path
             let maskedPath: String
             if path.isEmpty || path == "/" {
-                maskedPath = ""
+                maskedPath = (comps.query != nil) ? "/?***" : ""
             } else {
                 let seg = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
                 let prefix = seg.count > 4 ? String(seg.prefix(4)) : ""
@@ -402,33 +402,32 @@ enum CheckEngine {
             }
             return "\(scheme)://\(maskedHost)\(portPart)\(maskedPath)"
         }
-        return IPMasker.maskPublicIPs(trimmed)
+        return GuardLogger.sanitize(IPMasker.maskPublicIPs(trimmed))
     }
 
-    static func evaluateSubscription(env: ClashEnvironment, config: GuardConfig) -> (ok: Bool, hasRule: Bool, detail: String) {
+    private static func evaluateSingleSubscriptionRule(
+        env: ClashEnvironment,
+        rule: AllowedSubscriptionProfile
+    ) -> (ok: Bool, matchKind: String, matchedDisplay: String, singleDetail: String) {
         let curUID = env.currentProfileUID ?? ""
         let curName = env.currentProfileName ?? ""
         let curHost = (env.currentProfileHost ?? "").lowercased()
         let curURL = normalizeSubscriptionURL(env.currentProfileURL ?? "")
 
-        let expectedURL = normalizeSubscriptionURL(config.expectedProfileURL)
-        let expectedHost = config.expectedProfileHost.trimmingCharacters(in: .whitespaces).lowercased()
-        let expectedUID = config.expectedProfileUID.trimmingCharacters(in: .whitespaces)
-        let expectedName = config.expectedProfileName.trimmingCharacters(in: .whitespaces)
-
-        guard !expectedURL.isEmpty || !expectedHost.isEmpty || !expectedUID.isEmpty || !expectedName.isEmpty else {
-            return (false, false, "尚未在设置中配置订阅地址、服务器或 UID（禁止默认放行）")
-        }
+        let expectedURL = normalizeSubscriptionURL(rule.url)
+        let expectedHost = rule.host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let expectedUID = rule.uid.trimmingCharacters(in: .whitespacesAndNewlines)
+        let expectedName = rule.name.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if !expectedURL.isEmpty {
             let maskedExpected = maskSubscriptionURL(expectedURL)
             if !curURL.isEmpty && curURL == expectedURL {
-                return (true, true, "当前订阅地址与配置精确匹配（\(maskedExpected)）")
+                return (true, "url", maskedExpected, "当前订阅地址与配置精确匹配（\(maskedExpected)）")
             }
             if curURL.isEmpty {
-                return (false, true, "未能读取当前订阅的远程 URL，无法核验指定订阅地址（\(maskedExpected)）")
+                return (false, "url", maskedExpected, "未能读取当前订阅的远程 URL，无法核验指定订阅地址（\(maskedExpected)）")
             }
-            return (false, true, "当前订阅地址（\(maskSubscriptionURL(curURL))）与配置不匹配（期望 \(maskedExpected)）")
+            return (false, "url", maskedExpected, "当前订阅地址（\(maskSubscriptionURL(curURL))）与配置不匹配（期望 \(maskedExpected)）")
         }
 
         let hostMatches = !expectedHost.isEmpty && !curHost.isEmpty && (curHost == expectedHost || curHost.contains(expectedHost))
@@ -439,26 +438,91 @@ enum CheckEngine {
 
         if ok {
             if hostMatches {
-                return (true, true, "当前订阅地址匹配指定服务器（\(IPMasker.maskPublicIPs(config.expectedProfileHost))）")
+                let maskedHost = IPMasker.maskPublicIPs(rule.host.trimmingCharacters(in: .whitespacesAndNewlines))
+                return (true, "host", maskedHost, "当前订阅地址匹配指定服务器（\(maskedHost)）")
             }
-            return (true, true, "当前订阅与白名单一致")
+            let label = expectedName.isEmpty ? expectedUID : expectedName
+            return (true, "meta", label, "当前订阅与白名单一致")
         }
         if !expectedHost.isEmpty {
-            return (false, true, "当前订阅地址未包含指定服务器「\(IPMasker.maskPublicIPs(config.expectedProfileHost))」，且 UID 不匹配（\(expectedUID)）")
+            let maskedHost = IPMasker.maskPublicIPs(rule.host.trimmingCharacters(in: .whitespacesAndNewlines))
+            return (false, "host", maskedHost, "当前订阅地址未包含指定服务器「\(maskedHost)」，且 UID 不匹配（\(expectedUID)）")
         }
-        return (false, true, "当前订阅不匹配，期望「\(expectedName.isEmpty ? expectedUID : expectedName)」(\(expectedUID))")
+        let label = expectedName.isEmpty ? expectedUID : expectedName
+        return (false, "meta", label, "当前订阅不匹配，期望「\(label)」(\(expectedUID))")
+    }
+
+    private static func maskedRuleSummary(_ rule: AllowedSubscriptionProfile) -> String {
+        let name = rule.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let url = normalizeSubscriptionURL(rule.url)
+        if !url.isEmpty {
+            let masked = maskSubscriptionURL(url)
+            return name.isEmpty ? masked : "\(name)(\(masked))"
+        }
+        let host = rule.host.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !host.isEmpty {
+            let masked = IPMasker.maskPublicIPs(host)
+            return name.isEmpty ? masked : "\(name)(\(masked))"
+        }
+        let uid = rule.uid.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty && !uid.isEmpty {
+            return "\(name)(\(uid))"
+        }
+        return name.isEmpty ? uid : name
+    }
+
+    static func evaluateSubscription(env: ClashEnvironment, config: GuardConfig) -> (ok: Bool, hasRule: Bool, detail: String) {
+        let rules = config.effectiveAllowedProfiles
+        guard !rules.isEmpty else {
+            return (false, false, "尚未在设置中配置订阅地址、服务器或 UID（禁止默认放行）")
+        }
+
+        if rules.count == 1 {
+            let single = evaluateSingleSubscriptionRule(env: env, rule: rules[0])
+            return (single.ok, true, single.singleDetail)
+        }
+
+        for rule in rules {
+            let res = evaluateSingleSubscriptionRule(env: env, rule: rule)
+            if res.ok {
+                switch res.matchKind {
+                case "url":
+                    return (true, true, "当前订阅地址与白名单精确匹配（\(res.matchedDisplay)，共允许 \(rules.count) 个订阅）")
+                case "host":
+                    return (true, true, "当前订阅匹配白名单服务器（\(res.matchedDisplay)，共允许 \(rules.count) 个订阅）")
+                default:
+                    return (true, true, "当前订阅匹配白名单「\(res.matchedDisplay)」（共允许 \(rules.count) 个订阅）")
+                }
+            }
+        }
+
+        let curURL = normalizeSubscriptionURL(env.currentProfileURL ?? "")
+        let previewList = rules.prefix(4).map { maskedRuleSummary($0) }.joined(separator: "、")
+        let suffix = rules.count > 4 ? " 等 \(rules.count) 个" : ""
+        if !curURL.isEmpty {
+            return (false, true, "当前订阅地址（\(maskSubscriptionURL(curURL))）与白名单中的 \(rules.count) 个订阅均不匹配（允许：\(previewList)\(suffix)）")
+        }
+        return (false, true, "当前订阅与白名单中的 \(rules.count) 个订阅均不匹配（允许：\(previewList)\(suffix)）")
     }
 
     private static func check2_Subscription(env: ClashEnvironment, config: GuardConfig) -> CheckItem {
         let start = Date()
-        var item = CheckItem(id: 2, title: "Clash 当前订阅匹配指定订阅")
+        let subCount = config.effectiveAllowedProfiles.count
+        var item = CheckItem(
+            id: 2,
+            title: subCount > 1 ? "Clash 当前订阅匹配允许订阅（\(subCount) 项）" : "Clash 当前订阅匹配指定订阅"
+        )
         let curUID = env.currentProfileUID ?? ""
         let curName = env.currentProfileName ?? ""
 
         if curUID.isEmpty && curName.isEmpty {
             item.status = .failed
             item.measuredValue = "无法读取"
-            item.detail = "未能从 \(env.configDir) 读取到当前选中的订阅配置"
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            let safeDir = (!home.isEmpty && env.configDir.hasPrefix(home))
+                ? "~" + env.configDir.dropFirst(home.count)
+                : env.configDir
+            item.detail = "未能从 \(safeDir.isEmpty ? "Clash 配置目录" : safeDir) 读取到当前选中的订阅配置"
         } else {
             item.measuredValue = curName.isEmpty ? "UID: \(curUID)" : "\(curName) (\(curUID))"
             let eval = evaluateSubscription(env: env, config: config)
@@ -1136,6 +1200,79 @@ enum CheckEngine {
 
         item.elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
         return item
+    }
+
+    // MARK: - User-Initiated Onboarding Exit IP Probe (Fail-Closed & Route-Gated)
+
+    struct SetupExitProbeResult: Equatable {
+        let ip: String
+        let country: String
+        let colo: String
+        let node: String?
+    }
+
+    enum SetupProbeError: Error, LocalizedError, Equatable {
+        case policyBlocked(String)
+        case routeBlocked(String)
+        case proxyUnavailable(String)
+        case probeFailed(String)
+        case restrictedRegion(ip: String, country: String)
+
+        var errorDescription: String? {
+            switch self {
+            case .policyBlocked(let msg): return msg
+            case .routeBlocked(let reason): return "已阻止读取（零发包）：\(reason)"
+            case .proxyUnavailable(let msg): return msg
+            case .probeFailed(let msg): return msg
+            case .restrictedRegion(let ip, let country):
+                return "当前代理出口位于受限地区 \(country)（\(IPMasker.maskPublicIPs(ip))），请先切换至非受限落地节点后再读取"
+            }
+        }
+    }
+
+    /// Probes the current Clash proxy exit IPv4 & country ONLY after verifying business & destination route safety.
+    /// Zero direct packets: refuses immediately if Clash is stopped, in direct mode, or has an unverified route.
+    static func probeCurrentExitForSetup(
+        config: GuardConfig,
+        dependencies: CheckDependencies = .live
+    ) -> Result<SetupExitProbeResult, SetupProbeError> {
+        if GuardRuntime.shared.policy == .localMetadataOnly {
+            return .failure(.policyBlocked("当前处于只读元数据策略，已禁止网络探测"))
+        }
+
+        let env = dependencies.detectEnvironment(TestOverrides())
+        if case .blocked(let reason) = OutboundGateEvaluator.evaluateBusinessRoute(env: env, config: config) {
+            return .failure(.routeBlocked(reason))
+        }
+        if case .blocked(_, let reason) = OutboundGateEvaluator.evaluateDestinationRoute(host: "claude.ai", env: env, config: config) {
+            return .failure(.routeBlocked(reason))
+        }
+
+        guard dependencies.isTCPPortOpen("127.0.0.1", env.proxyPort, MonotonicDeadline(timeoutMs: 1000)) else {
+            return .failure(.proxyUnavailable("本地代理端口 127.0.0.1:\(env.proxyPort) 未监听，请确认 Clash 代理已启动"))
+        }
+
+        dependencies.recorder?.record(category: .exitIPTrace, host: "claude.ai")
+        let claudeRes = dependencies.curlViaProxy("https://claude.ai/cdn-cgi/trace", env.proxyPort, 10, false, 2, nil, nil, nil, nil)
+        var trace = (claudeRes.exitCode == 0) ? parseCloudflareTrace(claudeRes.stdout) : nil
+
+        if trace == nil, case .allowed = OutboundGateEvaluator.evaluateDestinationRoute(host: "anthropic.com", env: env, config: config) {
+            dependencies.recorder?.record(category: .exitIPTrace, host: "anthropic.com")
+            let anthRes = dependencies.curlViaProxy("https://anthropic.com/cdn-cgi/trace", env.proxyPort, 10, false, 2, nil, nil, nil, nil)
+            if anthRes.exitCode == 0 {
+                trace = parseCloudflareTrace(anthRes.stdout)
+            }
+        }
+
+        guard let parsed = trace else {
+            return .failure(.probeFailed("经代理读取出口 IP 失败，请确认当前 Clash 落地节点可正常访问 claude.ai"))
+        }
+
+        if restrictedCountries.contains(parsed.country.uppercased()) {
+            return .failure(.restrictedRegion(ip: parsed.ip, country: parsed.country))
+        }
+
+        return .success(SetupExitProbeResult(ip: parsed.ip, country: parsed.country, colo: parsed.colo, node: env.selectedNode))
     }
 
     // MARK: - Helpers
