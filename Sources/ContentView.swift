@@ -80,7 +80,25 @@ final class GuardViewModel: ObservableObject {
             }
         }
 
+        processGuard.onLockStateChanged = { [weak self] locked, permDenied in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isOriginalClaudeLocked = locked
+                if permDenied {
+                    self.needsAppManagementPermission = true
+                }
+            }
+        }
+
+        processGuard.onRogueProcessIntercepted = { [weak self] reason in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.lastErrorBanner = reason
+            }
+        }
+
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        processGuard.startBackgroundProtection()
     }
 
     var isDarkMode: Bool {
@@ -425,6 +443,7 @@ final class GuardViewModel: ObservableObject {
 
     func ensureLockedOnStartup() {
         guard !isPreviewMode else { return }
+        processGuard.setUserExplicitlyUnlocked(false)
         if !ClaudeAppLock.isLocked() {
             switch ClaudeAppLock.setLocked(true) {
             case .success:
@@ -444,6 +463,7 @@ final class GuardViewModel: ObservableObject {
         lastErrorBanner = nil
         needsAppManagementPermission = false
         let targetLock = !ClaudeAppLock.isLocked()
+        processGuard.setUserExplicitlyUnlocked(!targetLock)
         switch ClaudeAppLock.setLocked(targetLock) {
         case .success:
             isOriginalClaudeLocked = ClaudeAppLock.isLocked()
@@ -531,6 +551,7 @@ final class GuardViewModel: ObservableObject {
 
     func cleanupBeforeQuit() {
         guard !isPreviewMode else { return }
+        processGuard.stopBackgroundProtection()
         if isRunningClaude {
             processGuard.safeShutdown(sync: true)
         }
@@ -2185,10 +2206,17 @@ struct SettingsSheet: View {
                                 isOn: $vm.settingsDraft.requireGlobalMode
                             )
                             switchRow(
-                                title: "要求 LuLu 防火墙进程与扩展在线",
-                                subtitle: "内核级封死一切非 17897 外部直连",
+                                title: "要求 LuLu 防火墙激活与规则合规",
+                                subtitle: "实读 LuLu 开关与规则表，内核级封死一切非 17897 连接",
                                 isOn: $vm.settingsDraft.requireLuLu
                             )
+                            switchRow(
+                                title: "强制关闭 LuLu Allow Localhost（锁死 17897）",
+                                subtitle: "防止脱管桌面端或终端直开 claude 绕过门禁偷走 127.0.0.1:7897",
+                                isOn: $vm.settingsDraft.requireLuLuStrictLocalhost
+                            )
+                            .disabled(!vm.settingsDraft.requireLuLu)
+                            .opacity(vm.settingsDraft.requireLuLu ? 1.0 : 0.45)
                         }
                     }
 

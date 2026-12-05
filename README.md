@@ -6,7 +6,7 @@
   <p>
     <img alt="Platform" src="https://img.shields.io/badge/macOS-13.0%2B%20(Apple%20Silicon%20%26%20Intel)-0C937E?style=flat-square" />
     <img alt="Swift" src="https://img.shields.io/badge/Swift-Native%20SwiftUI%20(Zero%20Deps)-2D6FE7?style=flat-square" />
-    <img alt="Release" src="https://img.shields.io/badge/Release-v0.0.1-10B981?style=flat-square" />
+    <img alt="Release" src="https://img.shields.io/badge/Release-v0.0.2-10B981?style=flat-square" />
     <img alt="Roadmap" src="https://img.shields.io/badge/Windows%20%26%20Linux-Planned-64748B?style=flat-square" />
     <img alt="License" src="https://img.shields.io/badge/License-MIT-0E9E6C?style=flat-square" />
   </p>
@@ -16,10 +16,10 @@
 
 **Claude Airlock（Claude 安全启动）** 是一款零第三方依赖的 macOS 原生 SwiftUI 安全气闸工具，专为配合 **Clash（Clash Verge Rev / Mihomo Party）** 与 **LuLu 开源防火墙** 使用而设计：
 
-- **启动前 9 重 Fail-Closed 门禁**：逐项校验代理核心、多订阅白名单精确匹配（支持多个主备/双线订阅）、系统代理/TUN、多源出口 IP、第三方 IP 声誉参考分、Clash DNS 出口防泄露、IPv6 收敛、固定节点路由与 LuLu 内核扩展；任一异常即拦截启动。
-- **30 秒极速接入**：提供 `./install.sh` 一键编译、自测与安装；首次打开内建引导横幅，设置页支持**经代理安全门控一键读取当前出口 IP 与国家**，并直接可视化多选 Clash 已导入订阅。
-- **桌面端 + 终端 CLI 双端强制锁定**：自动锁定 `/Applications/Claude.app` 与 `~/.local/share/claude/versions/*` 全版本可执行位，彻底杜绝忘开代理时双击或终端敲 `claude` 误直连；仅在「安全打开」瞬间单入口无竞态解锁并立即回锁。
-- **共享独占本地门禁 + 五层实时看门狗**：独占绑定 `127.0.0.1:17897` 支持桌面端与多个项目终端并发守护；通过 `SCDynamicStore`、`kqueue`（进程与订阅文件）、250ms 控制器快检与 15s 同链路探针实时护航，一旦节点漂移/代理断开/防火墙退出，微秒级 TCP RST 断流并冻结终止受管进程（**绝不关闭 Clash**）。
+- **启动前 9 重 Fail-Closed 门禁**：逐项校验代理核心、多订阅白名单精确匹配（支持多个主备/双线订阅）、系统代理/TUN、多源出口 IP、第三方 IP 声誉参考分、Clash DNS 出口防泄露、IPv6 收敛、固定节点路由与 **LuLu 防火墙底层配置+规则表实读校验（默认强制关闭 `Allow Localhost`，真锁死 `17897`）**；任一异常即拦截启动。
+- **30 秒极速接入**：提供 `./install.sh` 一键编译、自测与安装（支持 `--install-shell-guard` 同步给 `~/.zshrc` 加防绕过护栏）；首次打开内建引导横幅，设置页支持**经代理安全门控一键读取当前出口 IP 与国家**，并直接可视化多选 Clash 已导入订阅。
+- **桌面端 + `ShipIt` + 终端 CLI 全端强制锁定 & 常驻防脱管**：自动锁定 `/Applications/Claude.app`、`Squirrel ShipIt` 自动更新器与 `~/.local/share/claude/versions/*` 全版本可执行位；通过 `kqueue` 常驻监听 `versions` 目录，新安装版本自动补锁；**即使门禁空闲关闭也持续巡检，实时查杀 `ShipIt` 静默更新拉起的脱管桌面端或终端/IDE 直开的未受管 `claude` 进程**。
+- **共享独占本地门禁 + 五层实时看门狗**：独占绑定 `127.0.0.1:17897` 支持桌面端与多个项目终端并发守护；通过 `SCDynamicStore`、`kqueue`（进程与订阅文件）、250ms 控制器+LuLu 偏好快检与 15s 同链路探针实时护航，一旦节点漂移/代理断开/LuLu 被禁用或放宽回环，微秒级 TCP RST 断流并冻结终止受管进程（**绝不关闭 Clash**）。
 - **Aura Bento 液态玻璃双栏美学**：100% 原创液态玻璃双翼光盾 Logo，默认明亮（珠光冰瓷），右上角一键丝滑切换黑夜（深曜石），订阅地址默认密文保护且日志/界面自动脱敏。
 
 ---
@@ -71,8 +71,8 @@
 
 | 平台 | CPU 架构 | 安装包 | 状态 |
 | --- | --- | --- | :---: |
-| **macOS 13.0+** | **Apple Silicon**（M1 / M2 / M3 / M4） | [`Claude-Airlock-0.0.1-macOS-arm64.dmg`](https://github.com/QuantumCanvaX/claude-airlock/releases/tag/v0.0.1) | ✅ 已发布（`v0.0.1`） |
-| **macOS 13.0+** | **Intel Mac**（`x86_64`） | [`Claude-Airlock-0.0.1-macOS-x86_64.dmg`](https://github.com/QuantumCanvaX/claude-airlock/releases/tag/v0.0.1) | ✅ 已发布（`v0.0.1`） |
+| **macOS 13.0+** | **Apple Silicon**（M1 / M2 / M3 / M4） | [`Claude-Airlock-0.0.2-macOS-arm64.dmg`](https://github.com/QuantumCanvaX/claude-airlock/releases/tag/v0.0.2) | ✅ 已发布（`v0.0.2`） |
+| **macOS 13.0+** | **Intel Mac**（`x86_64`） | [`Claude-Airlock-0.0.2-macOS-x86_64.dmg`](https://github.com/QuantumCanvaX/claude-airlock/releases/tag/v0.0.2) | ✅ 已发布（`v0.0.2`） |
 | **Windows 10/11** | `x64` / `arm64` | — | 🚧 规划中（即将开放） |
 | **Linux** | `x86_64` / `arm64` | — | 🚧 规划中（即将开放） |
 
@@ -102,10 +102,11 @@
 git clone https://github.com/QuantumCanvaX/claude-airlock.git
 cd claude-airlock
 chmod +x ./install.sh
-./install.sh
+# 一键编译、全量自测、安装到 ~/Applications，并顺手安装终端 claude 防裸连护栏：
+./install.sh --install-shell-guard
 ```
 
-`install.sh` 会自动完成：**环境检查 → 零依赖 `swiftc` 编译与签名 → 运行全量隔离自测（0 外网探测 / 0 线上写入）→ 安全安装到 `~/Applications/Claude 安全启动.app` 并打开**（若检测到旧版本正在守护运行，会安全提醒而非强杀会话）。
+`install.sh` 会自动完成：**环境检查 → 零依赖 `swiftc` 编译与签名 → 运行全量隔离自测（36 场景，0 外网探测 / 0 线上写入）→ 安全安装到 `~/Applications/Claude 安全启动.app` 并打开**（若检测到旧版本正在守护运行，会安全提醒而非强杀会话）。
 
 <details>
 <summary><b>分步手动编译与多架构打包（展开查看）</b></summary>
@@ -139,27 +140,55 @@ BIN="./build/Claude 安全启动.app/Contents/MacOS/claude-guard"
    - 在 **「订阅白名单（支持多选）」** 中勾选允许使用的一个或多个 Clash 订阅（或点 **「一键勾选当前」** / **「手动添加订阅地址」**），点击 **「保存并重新检测」**。
 2. **授权桌面端锁定（可选）**：如需自动锁定 `/Applications/Claude.app` 防止忘开代理误双击，按界面提示在 **`系统设置 → 隐私与安全性 → App 管理`** 中勾选「Claude 安全启动」（终端 CLI 锁位于用户目录，自动生效无需额外授权）。
 
-### 进阶加固（推荐，2 分钟完成）
+### 进阶加固（强烈推荐，2 分钟完成零绕过闭环）
 
-- **Clash 防 DNS 泄露**：将 [`scripts/clash-dns-override.js`](scripts/clash-dns-override.js) 填入 Clash Verge Rev 全局扩展脚本，确保 DNS 监听 `127.0.0.1:53` 且 `respect-rules: true`。
-- **LuLu 内核级零直连防火墙**：安装 LuLu（`brew install --cask lulu`）后，运行内置只读脚本一键打印适合你本机用户名与版本号的 6 组 11 条规则路径，直接复制粘贴进 LuLu 即可（详述见 [`docs/LULU-RULES.md`](docs/LULU-RULES.md)）：
+- **1. LuLu 内核级零直连防火墙（必须关闭 `Allow Localhost`）**：安装 LuLu（`brew install --cask lulu`）后，运行内置只读脚本一键打印适合你本机用户名与版本号的 `[组 0]` + 6 组 11 条规则路径（详述见 [`docs/LULU-RULES.md`](docs/LULU-RULES.md)）：
   ```bash
   ./scripts/print-lulu-paths.sh
   ```
+  - **关键两步**：先在 LuLu `Rules...` 给 `Claude 安全启动.app` 添加 `Allow 127.0.0.1:*`，再到 LuLu `设置 → 规则` **取消勾选「允许 localhost 流量 (Allow Localhost)」**。这样连 `127.0.0.1:7897` 都会在内核层被拒绝，Claude 只能走 `127.0.0.1:17897` 门禁。
+- **2. 终端 Shell 护栏（防 `~/.zshrc` 裸 `7897` 绕过）**：如果你的 `~/.zshrc` 全局导出了 `HTTPS_PROXY=http://127.0.0.1:7897`，执行以下脚本自动给 `claude` 加上防直跑护栏（不影响 `git`/`curl`/`brew` 等其他终端工具）：
+  ```bash
+  ./scripts/install-shell-guard.sh
+  ```
+- **3. Clash 防 DNS 泄露**：将 [`scripts/clash-dns-override.js`](scripts/clash-dns-override.js) 填入 Clash Verge Rev 全局扩展脚本，确保 DNS 监听 `127.0.0.1:53` 且 `respect-rules: true`；如希望浏览器与系统全链路零本地 DNS 泄露，建议同时在 Clash 开启 **TUN 模式**。
 
 ---
 
-## 常见接入问题（FAQ）
+## 实战避坑经验与常见接入问题（FAQ）
 
 <details>
-<summary><b>Q1: 第 06 项「Clash DNS 出口抽检」提示未监听或归属受限地区怎么办？</b></summary>
+<summary><b>Q1: 为什么必须关闭 LuLu 的「允许 localhost 流量（Allow Localhost）」？</b></summary>
+
+LuLu 开启 `Allow Localhost` 时会对所有 `127.0.0.1:*` 无条件放行，导致你给 Claude 配的 `Allow 127.0.0.1:17897 + Block *:*` **对 `127.0.0.1:7897` 完全失效**。一旦桌面端静默更新重启脱管、或者你在普通终端里直接敲 `claude`（且 `~/.zshrc` 配了 `7897`），Claude 就会在 `17897` 门禁已经关闭的情况下继续静默走 `7897` 联网，造成“以为在守护中、实际已脱管”的隐患。`v0.0.2` 起第 09 项与 250ms 快检默认实读 LuLu 配置强校验 `allowLocalHost == false`。
+
+</details>
+
+<details>
+<summary><b>Q2: 为什么仅用 LuLu 拦截 ShipIt 联网拦不住 Claude.app 静默更新脱管？</b></summary>
+
+实战中 `Claude.app` 主进程自己会经 `17897` 合法下载更新包到本地，再交给 `ShipIt` 在本机直接整包覆盖 `/Applications/Claude.app`（顺带重置 `chmod -x` 锁）并在原进程退出 3 秒后静默重启脱管实例——整个过程不需要 `ShipIt` 联网。`v0.0.2` 已通过 **三道防线彻底堵死**：① 对 `ShipIt` 同步施加 `chmod -x` 执行锁且瞬时启动桌面端时不解锁 `ShipIt`；② 启动器注入 `DISABLE_AUTOUPDATER=1`；③ 常驻后台守护在桌面端退出后立即高频复检，发现任何脱管 `Claude.app` / `ShipIt` / `claude` 进程立刻 `SIGSTOP + SIGKILL` 查杀并补锁。
+
+</details>
+
+<details>
+<summary><b>Q3: 浏览器 OAuth 登录与系统默认 DNS、第三方 IP 评分有哪些容易忽略的盲区？</b></summary>
+
+1. **浏览器 OAuth 盲区**：首次登录 Claude Code CLI（或 `/logout` 后重登）会唤起默认浏览器完成 OAuth 授权，浏览器不在 `17897` 门禁与 LuLu Claude 规则保护内，请务必确认浏览器走的是同一个纯净出口代理，并关闭非代理 WebRTC UDP。
+2. **未开 TUN 时的系统默认 DNS**：仅开系统代理、关闭 Clash TUN 时，本机默认 DNS 仍是路由器/运营商 DNS；虽然 HTTP `CONNECT` 代理下域名由远端解析，但系统或浏览器任意直连 DNS 查询仍可能落到本地运营商。最稳妥的做法是在 Clash 开启 **TUN 模式**。
+3. **第三方评分高 ≠ 真住宅家宽 IP**：部分机房/托管段（`hosting: true`，如常见 IDC 共享段）在第三方评分站也可能拿到 85–90 分；建议用 `ipinfo.io` / `ip-api.com` / RDAP 核对 rDNS 与 ASN，并尽量避免在多条中转订阅之间频繁切换导致上游 DNS ECS 网段跳变。
+
+</details>
+
+<details>
+<summary><b>Q4: 第 06 项「Clash DNS 出口抽检」提示未监听或归属受限地区怎么办？</b></summary>
 
 将 [`scripts/clash-dns-override.js`](scripts/clash-dns-override.js) 配置为 Clash Verge Rev 的全局扩展脚本并重载配置，确保 `dns.listen: "127.0.0.1:53"`、`ipv6: false` 且 `respect-rules: true`。
 
 </details>
 
 <details>
-<summary><b>Q2: 连手机热点时第 07 项提示存在公网 IPv6 怎么办？</b></summary>
+<summary><b>Q5: 连手机热点时第 07 项提示存在公网 IPv6 怎么办？</b></summary>
 
 手机热点常会下发运营商公网 IPv6，在终端执行以下命令将其收敛为仅本地链接（不影响 AirDrop 与正常上网）：
 ```bash
@@ -171,9 +200,9 @@ sudo networksetup -setv6LinkLocal "iPhone USB"
 </details>
 
 <details>
-<summary><b>Q3: 升级到新版 Claude Airlock 会丢失我的个人配置吗？</b></summary>
+<summary><b>Q6: 升级到新版 Claude Airlock 会丢失我的个人配置吗？重编后为什么提示重新授权 App 管理？</b></summary>
 
-不会。所有个人设置与白名单均独立保存在 `~/Library/Application Support/claude-guard/config.json`（`0600` 权限），旧版单订阅配置升级到 v2.4 会自动平滑迁移至多订阅白名单 `allowedProfiles`。更新时只需 `git pull && ./install.sh`。
+不会。所有个人设置与白名单均独立保存在 `~/Library/Application Support/claude-guard/config.json`（`0600` 权限）。因为本项目采用本机 ad-hoc 签名，升级替换 `.app` 后 macOS TCC 会将新二进制视作新签名，在 `系统设置 → 隐私与安全性 → App 管理` 中将「Claude 安全启动」先关再开一次即可恢复锁定桌面端与 `ShipIt` 的权限。
 
 </details>
 
@@ -185,7 +214,8 @@ sudo networksetup -setv6LinkLocal "iPhone USB"
 | --- | --- |
 | **[install.sh](install.sh)** | 一键检查环境、编译签名、隔离自测并安装到 `~/Applications` |
 | **[scripts/package-release.sh](scripts/package-release.sh)** | 一键跨架构编译并打包 Apple Silicon (`arm64`) 与 Intel (`x86_64`) `.dmg` 安装包及 `SHA256SUMS.txt` |
-| **[scripts/print-lulu-paths.sh](scripts/print-lulu-paths.sh)** | 只读探测本机用户名与 Claude/CLI 版本路径，一键打印可复制的 LuLu 6 组 11 条规则 |
+| **[scripts/print-lulu-paths.sh](scripts/print-lulu-paths.sh)** | 只读探测本机用户名、安全启动器安装路径与 Claude/CLI 版本，一键打印 `[组 0]` + 6 组 11 条 LuLu 严格规则 |
+| **[scripts/install-shell-guard.sh](scripts/install-shell-guard.sh)** | 幂等给 `~/.zshrc` 注入 `claude()` 防裸连 7897 拦截护栏（支持 `--dry-run` / `--uninstall`，不影响其他 CLI 工具代理） |
 | **[scripts/clash-dns-override.js](scripts/clash-dns-override.js)** | Clash Verge Rev 防 DNS 泄露全局扩展脚本模板 |
 | **[docs/LULU-RULES.md](docs/LULU-RULES.md)** | **LuLu 4.5+ 内核防火墙完整配置手册**（6 组 11 条逐条照抄表 + 跨版本代码签名通杀说明） |
 | **[Claude-Airlock-Complete-Guide.md](Claude-Airlock-Complete-Guide.md)** | **单文件全栈总指南**（整合架构、原创 Logo Prompt、Design Tokens、防裁切尺寸表、Clash DNS 脚本、LuLu 规则与**一键发给 AI 从零复刻软件的完整提示词**） |

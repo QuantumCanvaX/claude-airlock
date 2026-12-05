@@ -14,18 +14,18 @@
 1. **第三方参考分 ≠ 官方风控结论**：`ip.net.coffee` 仅提供第三方 IP 声誉参考；官方风控还涉及账号注册地、支付方式与使用政策，网络层门禁无法覆盖这些维度。
 2. **异步事件与共享代理快照间隙**：`SCDynamicStore` / `kqueue` / 250ms 控制器复查 / 15s 同链路探测可在异常后迅速切断本地门禁并强杀受管进程，但无法追回已进入外网的数据包。
 3. **第 7 项默认跳过直连公网 IPv6 探针**：为避免任何未经代理的公网发包，默认仅检查本机 `ifconfig` 无公网 IPv6 且 Clash 核心 `ipv6 == false`（`nil` 严格拦截）。
-4. **LuLu `Allow Localhost` 权衡**：开启全局 `Allow Localhost` 时，LuLu 的核心职责是**封死一切外部直连（`Block *:*`）**，回环口走 `17897` 由双端锁 + 启动器门禁兜底；关闭 `Allow Localhost` 可在内核层连 `7897` 也禁止 Claude 直连，但需额外放行安全启动器及常用本地开发服务。
-5. **Cowork VM 与脱管子进程**：Claude Desktop 的 Cowork 虚拟机内部网络与脱离受管 PID 树的独立后台服务（如外部 MCP daemon）不受本套宿主应用门禁约束。
-6. **`chmod` 锁升级重置边界**：升级覆盖 `/Applications/Claude.app` 或自动下载新版 `~/.local/share/claude/versions/*` 会恢复新文件的执行位；重新打开「Claude 安全启动」会自动补锁，同时 LuLu 阻止了 `ShipIt` 静默自动更新。
+4. **LuLu `Allow Localhost` 必须关闭（`allowLocalHost = False`）**：开启 `Allow Localhost` 会让 LuLu 无条件放行所有 `127.0.0.1:*`，导致 Claude 规则无法拦截 `127.0.0.1:7897`；`v0.0.2` 起启动器第 09 项与 250ms 快检默认实读 `preferences.plist` 与 `rules.plist`，强校验 `disabled=false`、`passiveMode=false`、`allowLocalHost=false` 且无非 `17897` 放行规则。
+5. **Cowork VM、浏览器 OAuth 与脱管子进程**：Claude Desktop 的 Cowork 虚拟机内部网络、终端首次登录唤起的默认浏览器 OAuth 页面以及独立后台服务（如外部 MCP daemon）不受宿主 `17897` 门禁约束；未开 Clash TUN 时系统默认 DNS 仍走路由器/运营商 DNS，建议同步开启 TUN 并核对浏览器代理与出口 IP 性质（第三方评分高不代表非机房共享段）。
+6. **`chmod` 锁升级重置与 `ShipIt` 防脱管**：仅封 `ShipIt` 联网无法阻止主进程经 `17897` 下载更新包后由本地 `ShipIt` 换包并脱管重启；`v0.0.2` 新增 `ShipIt` `chmod -x` 权限锁、`DISABLE_AUTOUPDATER=1` 注入、`~/.local/share/claude/versions` `kqueue` 新版本自动补锁、常驻脱管进程查杀以及 `~/.zshrc` `claude()` Shell 护栏脚本（`scripts/install-shell-guard.sh`）。
 
 ### 2. 四层纵深防护架构
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ Layer 0 · 客户端双端强锁层（桌面端 + 多项目终端并发守护）                        │
-│  · Claude.app：平时 chmod a-x 锁定禁止直接双击，启动瞬间解锁并强制注入 :17897   │
-│  · Claude CLI：~/.local/share/claude/versions/* 全版本 chmod a-x 禁止终端裸跑  │
-│  · 启动瞬间仅解锁单个目标二进制，确认进程切换完成后立即回锁                       │
+│ Layer 0 · 客户端全端强锁 + Shell 护栏 + 常驻防脱管                              │
+│  · Claude.app + ShipIt：chmod a-x 锁定（瞬时启动桌面端时不解锁 ShipIt）          │
+│  · Claude CLI：kqueue 监听 versions 目录，新装版本自动补锁 + DISABLE_AUTOUPDATER │
+│  · Shell 护栏：~/.zshrc 拦截非 17897 裸跑 claude；常驻守护实时查杀脱管进程        │
 └───────────────────────────────────────┬──────────────────────────────────────┘
                                         │ 强制经本地门禁
                                         ▼
@@ -138,12 +138,14 @@ Concept — "Liquid Glass Aegis Gate":
 | **06** | **Clash DNS 出口未见受限地区** | 经路由门控 → `dig` 抽检实际回环 `dns.listen`（`127.0.0.1:53`）查 `whoami.ds.akahelp.net` 与 `o-o.myaddr.l.google.com` → 校验非 `CN/HK/MO/RU/BY/KP/IR/CU/SY` | 外部归属回退链 `ip-api.com → ipinfo.io → ipwho.is` 逐主机过门控；无响应或未知均拦 |
 | **07** | **无公网 IPv6 且核心 IPv6 关闭** | 解析 `ifconfig` 无公网 IPv6 + 控制器 `/configs` 严格确认 `ipv6 == false`（默认跳过直连 IPv6 探针） | `coreIPv6 == nil` 视为未验证拦截 |
 | **08** | **Clash 全局模式与固定节点正常** | `OutboundGateEvaluator` 解析 `/configs`、`/proxies`（Rule 模式下保守解析 `/rules`，遇不可静态判定规则即 `.unverified`）→ 递归展开叶子节点与 `dialer-proxy` | 禁止 `direct`、`DIRECT`/`REJECT`、`URLTest`/`Fallback`/`LoadBalance` 动态组；延迟 ≤ `maxLatencyMs` |
-| **09** | **LuLu 防火墙进程与扩展在线** | 检查 `/Applications/LuLu.app`、`ps` 匹配 `com.objective-see.lulu.extension` 与 `LuLu` 主程序、`systemextensionsctl list` 含 `activated enabled` | 扩展进程 + 激活态 + 主程序全部在线（可在设置中按需关闭） |
+| **09** | **LuLu 防火墙激活与 17897 严格规则** | 纯 Swift 实读 `/Library/Objective-See/LuLu/preferences.plist` 与 `rules.plist` + `systemextensionsctl list` | 扩展与主程序在线，且 `disabled=false`、`passiveMode=false`、默认要求 `allowLocalHost=false`，并核验 Claude 6 组规则齐全且零非 `17897` 放行残留（250ms 热路径同步复核偏好） |
 
-### 2. 双端强制锁定（`ClaudeAppLock`）
-- **覆盖范围**：`/Applications/Claude.app/Contents/MacOS/Claude` + `~/.local/bin/claude` / `/opt/homebrew/bin/claude` / `/usr/local/bin/claude` 真实目标 + `~/.local/share/claude/versions/*` 全部已安装版本。
-- **行为**：启动器打开时自动确保全部去掉执行权限（`fchmod(mode & ~0o111)`）；点击「安全打开」时**仅瞬时解锁目标单个二进制**（终端模式等待 `ps -p <pid> -o comm=` 脱离 `zsh` 确认 `exec` 成功后）在 `defer` 中立即锁回，已运行进程不受影响。
-- **系统权限**：锁定 `/Applications/Claude.app` 需在「系统设置 → 隐私与安全性 → App 管理」勾选「Claude 安全启动」；CLI 二进制位于用户目录无需额外授权。
+### 2. 全端强制锁定与常驻防脱管（`ClaudeAppLock` + `ProcessGuard`）
+- **覆盖范围**：`/Applications/Claude.app/Contents/MacOS/Claude` + `Squirrel.framework/.../ShipIt` + `~/.local/bin/claude` / `/opt/homebrew/bin/claude` / `/usr/local/bin/claude` 真实目标 + `~/.local/share/claude/versions/*` 全部已安装版本。
+- **瞬时解锁与防更新**：启动器打开时自动确保全部去掉执行权限；点击「安全打开」时**仅瞬时解锁目标单个二进制**（启动桌面端时**不解锁 `ShipIt`**，并向桌面端与终端注入 `DISABLE_AUTOUPDATER=1` 与 `CLAUDE_AIRLOCK_GUARDED=1`），在 `defer` 中立即锁回。
+- **常驻防脱管与新版本自动补锁**：应用常驻期间通过 `kqueue EVFILT_VNODE` 监听 `~/.local/share/claude/versions` 叠加 `1s` 定时巡检（桌面端退出后追加 `+0.4s / +1.2s / +2.5s / +4.5s` 密集复检）：发现新装 CLI 或 `ShipIt` 覆写立即自动补锁，发现任何未归属当前受管会话的 `Claude.app` / `ShipIt` / 终端及 IDE `claude` 进程立即 `SIGSTOP + SIGKILL` 查杀并通知。
+- **配套 Shell 护栏**：运行 `./scripts/install-shell-guard.sh` 在 `~/.zshrc` 写入 `claude()` 拦截函数，阻断普通终端经裸 `127.0.0.1:7897` 直接运行 `claude`。
+- **系统权限**：锁定 `/Applications/Claude.app` 与 `ShipIt` 需在「系统设置 → 隐私与安全性 → App 管理」勾选「Claude 安全启动」（每次重编新签名后需先关再开一次）；CLI 二进制位于用户目录无需额外授权。
 
 ### 3. 五层实时看门狗与两阶段原子断流（`LocalGateProxy` + `ProcessGuard`）
 - **共享独占门禁**：每代次独立绑定 `127.0.0.1:17897`（禁用地址复用），桌面端注入 `--proxy-server=http://127.0.0.1:17897`（严禁 `--proxy-bypass-list=<-loopback>`），桌面与终端均清除 `NO_PROXY` 并齐设大小写 `HTTP(S)_PROXY`/`ALL_PROXY` + `NODE_USE_ENV_PROXY=1`。
@@ -199,9 +201,9 @@ sudo networksetup -setv6LinkLocal "iPhone USB"
 ### 1. 安装与全局设置（LuLu → Settings / Preferences）
 - 安装：`brew install --cask lulu`，在 `系统设置 → 通用 → 登录项与扩展 → 网络扩展` 激活 `com.objective-see.lulu.extension`，保持主程序常驻在线。
 - 全局开关：启用防火墙（未勾选 Disable）、关闭 Passive Mode、开启 `Allow Apple Programs` 与 `Allow DNS Traffic`。
-- **`Allow Localhost` 二选一**：
-  - **实用平衡（开启，推荐）**：LuLu 在内核层 100% 封死外部直连（`Block *:*`），回环走 `17897` 由安全启动器双端锁 + 门禁保障，不误拦本机开发服务；
-  - **极端零信任（关闭）**：内核连 `127.0.0.1:7897` 也禁止 Claude 直连，但需额外给 `~/Applications/Claude 安全启动.app` 放行 `127.0.0.1:7897` 与 `127.0.0.1:53`。
+- **`Allow Localhost` 必须关闭（严格锁死 `17897`）**：
+  - 先在 LuLu `Rules...` 添加 **`[组 0]`**：`Program path = Claude 安全启动.app`（`/Applications/Claude 安全启动.app` 或 `~/Applications/Claude 安全启动.app`）→ `Allow 127.0.0.1:*`；
+  - 再到 LuLu `设置 → 规则` **取消勾选「允许 localhost 流量 (Allow Localhost)」**（`allowLocalHost = False`），使内核连 `127.0.0.1:7897` 也禁止 Claude 直连，彻底封死脱管或裸跑绕过。
 
 ### 2. 核心 6 组 11 条规则照抄表
 可先在仓库目录执行 `./scripts/print-lulu-paths.sh`（纯只读）一键打印本机用户名与已安装 Claude CLI 版本号的精确路径；再打开菜单栏 **LuLu → `Rules...`**，搜索 `claude`，**删除**自动生成的宽泛 `Allow *:*` 规则；点左下角 **`+`（Add Rule）** 逐条添加（隐藏路径可直接粘贴进 `Program path`，或点 `Browse` 按 **`⌘⇧G`** 粘贴路径选中）：
@@ -243,7 +245,7 @@ codesign --verify --deep --strict "./build/Claude 安全启动.app"
 
 # 3. 运行零侵扰隔离自测套件（绝不触碰运行中的 Claude、17897 与线上 ~/Library）
 BIN="./build/Claude 安全启动.app/Contents/MacOS/claude-guard"
-"$BIN" --self-test             # T2: 29 场景确定性门控、多订阅白名单、一键出口探测与逐主机外联计数测试
+"$BIN" --self-test             # T2: 36 场景确定性门控、LuLu 实读校验、新 CLI 自动补锁、脱管查杀与逐主机外联计数测试
 "$BIN" --test-fast-watchdog    # T3: 250ms 热路径、单调预算、IP 掩码、全链路日志脱敏与 0600 落盘
 "$BIN" --test-gate-cutoff      # T4: 本地门禁断流、三态取消恢复与子进程默认拒绝
 "$BIN" --test-lifecycle        # T5: 生产 ProcessGuard 全状态机、原子许可与慢 I/O
@@ -279,7 +281,7 @@ open -a ~/Applications/"Claude 安全启动.app"
    - 默认明亮模式（珠光瓷白），右上角内置 ☀|☾ 紧凑分段开关一键切换黑夜（深曜石）并同步 NSWindow.appearance 与 config.json；
    - 严格落实全部防裁切尺寸参数（非对称出口地址 146pt、第 06 项 maxWidth 310、终端路径 ~ 折叠、运行态多会话精简胶囊无逗号 PID、空闲隐藏安全关闭且运行态与主 CTA 隔 10pt 防误触）；
    - 设置面板采用 580×700 固定三区架构（固定顶底栏 + 四卡），支持多订阅白名单 allowedProfiles（向下兼容旧单订阅配置自动迁移）：从 Clash 已导入订阅列表直接多选（带「当前使用」/「已允许」标识、一键「刷新列表」与「显示/隐藏地址」小眼睛）并支持「手动添加订阅地址」追加多条自定义规则（默认 SecureField 密文保护），配套自研不失焦液态翡翠开关 AegisToggleSwitch 与陶瓷滑块终端选择器。
-5. 完整落实第四章全部 9 个 Swift 源码模块的 Fail-Closed 9 重检测、双端强制锁定（桌面端 Claude.app + ~/.local/share/claude/versions/* 全版本无竞态瞬时解锁）、五层看门狗与两阶段原子断流，以及内置 --self-test / --test-fast-watchdog / --test-gate-cutoff / --test-lifecycle / --live-check 验收套件。
+5. 完整落实第四章全部 9 个 Swift 源码模块的 Fail-Closed 9 重检测（含第 09 项纯 Swift 实读 LuLu preferences.plist 与 rules.plist，默认强制校验 disabled=false、passiveMode=false、allowLocalHost=false 与 Claude 规则完整无宽泛放行）、全端强制锁定（桌面端 Claude.app + ShipIt + ~/.local/share/claude/versions/* kqueue 监听自动补锁 + 常驻脱管进程查杀）、五层看门狗与两阶段原子断流、终端 Shell 护栏脚本（scripts/install-shell-guard.sh），以及内置 --self-test（36 场景）/ --test-fast-watchdog / --test-gate-cutoff / --test-lifecycle / --live-check 验收套件。
 6. 视觉与功能双验收：
    - 跑通全部编译、签名校验与内置测试（0 failure）；
    - 用离屏 NSHostingView 2x 渲染 6 态脱敏截图（亮/暗就绪、多会话运行、黑夜拦截、亮/暗设置页）亲自看图核对零文字截断与零圆角裁切；

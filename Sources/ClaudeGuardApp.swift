@@ -795,7 +795,7 @@ struct ClaudeGuardMain {
         }
 
         print("==================================================")
-        print("T2: 确定性 29 场景检查与按主机外联计数测试 (--self-test)")
+        print("T2: 确定性 36 场景检查、LuLu 实读校验与按主机外联计数测试 (--self-test)")
         print("==================================================")
 
         var baseConfig = GuardConfig()
@@ -880,6 +880,7 @@ struct ClaudeGuardMain {
             sysProxyOut: String = goodScutil,
             ifconfigOut: String = cleanIfconfig,
             luluExtOut: String = activeLuLuExt,
+            luluSnapshot: LuLuAuditSnapshot = .healthyMock(),
             portOpen: Bool = true,
             traceIP: String = "203.0.113.209",
             traceCountry: String = "JP",
@@ -898,6 +899,7 @@ struct ClaudeGuardMain {
                 readScutilProxy: { CommandOutput(exitCode: 0, stdout: sysProxyOut, stderr: "", timedOut: false, elapsedMs: 1) },
                 readIfconfig: { CommandOutput(exitCode: 0, stdout: ifconfigOut, stderr: "", timedOut: false, elapsedMs: 1) },
                 readSystemExtensionsList: { CommandOutput(exitCode: 0, stdout: luluExtOut, stderr: "", timedOut: false, elapsedMs: 1) },
+                readLuLuAuditSnapshot: { _ in luluSnapshot },
                 curlViaProxy: { url, _, _, _, _, _, _, _, _ in
                     if url.contains("claude.ai/cdn-cgi/trace") || url.contains("anthropic.com/cdn-cgi/trace") {
                         return CommandOutput(exitCode: 0, stdout: "ip=\(traceIP)\nloc=\(traceCountry)\ncolo=NRT\n", stderr: "", timedOut: false, elapsedMs: 15)
@@ -1577,11 +1579,156 @@ struct ClaudeGuardMain {
             }
         }
 
+        // S27: LuLu Allow Localhost enabled while requireLuLuStrictLocalhost=true -> #9 MUST fail
+        clearCache()
+        do {
+            let rec = OutboundAttemptRecorder()
+            let env = makeHealthyEnv()
+            let snap = LuLuAuditSnapshot.healthyMock(allowLocalHost: true)
+            verify("S27", env: env, deps: makeDeps(env: env, recorder: rec, luluSnapshot: snap), recorder: rec,
+                   expectFailed: [9], expectPassed: [1, 2, 3, 4, 5, 6, 7, 8]) { items, _ in
+                guard items[8].detail.contains("Allow Localhost") && items[8].detail.contains("7897") else {
+                    return "#9 must explain Allow Localhost 7897 bypass risk"
+                }
+                guard !LaunchGatePolicy.canSafeLaunch(isChecking: false, items: items) else { return "canSafeLaunch must be false" }
+                return nil
+            }
+        }
+
+        // S28: LuLu Allow Localhost enabled while requireLuLuStrictLocalhost=false -> #9 passes with rules verified
+        clearCache()
+        do {
+            let rec = OutboundAttemptRecorder()
+            let env = makeHealthyEnv()
+            var cfg = baseConfig; cfg.requireLuLuStrictLocalhost = false
+            let snap = LuLuAuditSnapshot.healthyMock(allowLocalHost: true)
+            verify("S28", config: cfg, env: env, deps: makeDeps(env: env, recorder: rec, luluSnapshot: snap), recorder: rec,
+                   expectFailed: [], expectPassed: [1, 2, 3, 4, 5, 6, 7, 8, 9]) { items, _ in
+                guard items[8].measuredValue.contains("规则已验") else { return "#9 must confirm rules verified" }
+                return nil
+            }
+        }
+
+        // S29: LuLu disabled=true -> #9 MUST fail
+        clearCache()
+        do {
+            let rec = OutboundAttemptRecorder()
+            let env = makeHealthyEnv()
+            let snap = LuLuAuditSnapshot.healthyMock(disabled: true)
+            verify("S29", env: env, deps: makeDeps(env: env, recorder: rec, luluSnapshot: snap), recorder: rec,
+                   expectFailed: [9], expectPassed: [1, 2, 3, 4, 5, 6, 7, 8]) { items, _ in
+                guard items[8].measuredValue.contains("禁用") else { return "#9 must report 防火墙已禁用" }
+                return nil
+            }
+        }
+
+        // S30: LuLu passiveMode=true -> #9 MUST fail
+        clearCache()
+        do {
+            let rec = OutboundAttemptRecorder()
+            let env = makeHealthyEnv()
+            let snap = LuLuAuditSnapshot.healthyMock(passiveMode: true)
+            verify("S30", env: env, deps: makeDeps(env: env, recorder: rec, luluSnapshot: snap), recorder: rec,
+                   expectFailed: [9], expectPassed: [1, 2, 3, 4, 5, 6, 7, 8]) { items, _ in
+                guard items[8].measuredValue.contains("被动") else { return "#9 must report 被动模式告警" }
+                return nil
+            }
+        }
+
+        // S31: LuLu stray Allow *:* (or Allow 127.0.0.1:7897) on Claude -> #9 MUST fail
+        clearCache()
+        do {
+            let rec = OutboundAttemptRecorder()
+            let env = makeHealthyEnv()
+            let stray = LuLuRuleSummary(
+                groupKey: "com.anthropic.claude-code:Developer ID Application: Anthropic PBC (Q6L2SF6YDW)",
+                action: 1, endpointAddr: "127.0.0.1", endpointPort: "7897", isDisabled: false,
+                path: "/Users/test/.local/share/claude/versions/2.1.336"
+            )
+            let snap = LuLuAuditSnapshot.healthyMock(extraRules: [stray])
+            verify("S31", env: env, deps: makeDeps(env: env, recorder: rec, luluSnapshot: snap), recorder: rec,
+                   expectFailed: [9], expectPassed: [1, 2, 3, 4, 5, 6, 7, 8]) { items, _ in
+                guard items[8].detail.contains("非 17897 放行规则") else { return "#9 must reject non-17897 allow rule" }
+                return nil
+            }
+        }
+
+        // S32: LuLu missing ShipIt Block *:* rule -> #9 MUST fail
+        clearCache()
+        do {
+            let rec = OutboundAttemptRecorder()
+            let env = makeHealthyEnv()
+            let snap = LuLuAuditSnapshot.healthyMock(omitGroup: "ShipIt")
+            let eval = CheckEngine.evaluateLuLuSnapshot(snap, config: baseConfig, requireDesktopRules: true, requireCLIRules: true)
+            verify("S32", env: env, deps: makeDeps(env: env, recorder: rec, luluSnapshot: .healthyMock()), recorder: rec,
+                   expectFailed: [], expectPassed: [1, 2, 3, 4, 5, 6, 7, 8, 9]) { _, _ in
+                guard !eval.ok && eval.detail.contains("ShipIt") else {
+                    return "evaluateLuLuSnapshot must fail when ShipIt Block rule is missing, got ok=\(eval.ok) detail=\(eval.detail)"
+                }
+                return nil
+            }
+        }
+
+        // S33: Auto-lock new CLI binary in versions dir + Rogue Claude process detector (ShipIt / unguarded Desktop / unguarded CLI / zero false positives)
+        clearCache()
+        do {
+            let rec = OutboundAttemptRecorder()
+            let env = makeHealthyEnv()
+            let mockVersionsDir = tempPaths.cachesDir.appendingPathComponent("mock-cli-versions", isDirectory: true)
+            try? FileManager.default.createDirectory(at: mockVersionsDir, withIntermediateDirectories: true)
+            let newBin = mockVersionsDir.appendingPathComponent("2.1.999")
+            try? Data("#!/bin/sh\necho hi\n".utf8).write(to: newBin)
+            _ = chmod(newBin.path, 0o755)
+
+            let beforeLocked = ClaudeAppLock.isFileLocked(path: newBin.path)
+            let relocked = ClaudeAppLock.lockUnlockedRegularFiles(inDirectory: mockVersionsDir.path)
+            let afterLocked = ClaudeAppLock.isFileLocked(path: newBin.path)
+
+            let home = "/Users/tester"
+            let sampleTable: [ProcessGuard.ProcessTableEntry] = [
+                .init(pid: 100, ppid: 1, args: "/Users/tester/Applications/Claude 安全启动.app/Contents/MacOS/claude-guard"),
+                .init(pid: 200, ppid: 1, args: "/Applications/Claude.app/Contents/MacOS/Claude"),
+                .init(pid: 201, ppid: 200, args: "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper --type=renderer"),
+                .init(pid: 202, ppid: 1, args: "/Applications/Claude.app/Contents/Frameworks/Squirrel.framework/Versions/A/Resources/ShipIt /tmp/update"),
+                .init(pid: 300, ppid: 50, args: "/Users/tester/.local/share/claude/versions/2.1.336"),
+                .init(pid: 301, ppid: 50, args: "/Users/tester/.local/share/claude/versions/2.1.336 --resume"),
+                .init(pid: 400, ppid: 50, args: "/Users/tester/.local/bin/claude-haha"),
+                .init(pid: 401, ppid: 50, args: "/usr/bin/grep claude /tmp/foo.log"),
+                .init(pid: 402, ppid: 50, args: "/Users/tester/.local/bin/agy --mode=accept-edits")
+            ]
+
+            // Case A: no managed sessions -> Desktop(200,201), ShipIt(202), CLI(300,301) are ALL rogue; 100/400/401/402 are NOT touched
+            let roguesIdle = ProcessGuard.detectRogueClaudeProcesses(
+                table: sampleTable, managedDesktopPids: [], managedCLIPids: [], myPid: 100, homeDir: home
+            )
+            let idlePids = Set(roguesIdle.map(\.pid))
+
+            // Case B: Desktop(200) + CLI(300) are managed -> only ShipIt(202) and unguarded CLI(301) are rogue!
+            let roguesActive = ProcessGuard.detectRogueClaudeProcesses(
+                table: sampleTable, managedDesktopPids: [200], managedCLIPids: [300], myPid: 100, homeDir: home
+            )
+            let activePids = Set(roguesActive.map(\.pid))
+
+            verify("S33", env: env, deps: makeDeps(env: env, recorder: rec), recorder: rec,
+                   expectFailed: [], expectPassed: [1, 2, 3, 4, 5, 6, 7, 8, 9]) { _, _ in
+                guard !beforeLocked && afterLocked && relocked == [newBin.path] else {
+                    return "auto-lock new CLI binary failed: before=\(beforeLocked) after=\(afterLocked) relocked=\(relocked)"
+                }
+                guard idlePids == Set([200, 201, 202, 300, 301]) else {
+                    return "idle rogue pids mismatch: expected [200,201,202,300,301], got \(idlePids.sorted())"
+                }
+                guard activePids == Set([202, 301]) else {
+                    return "active rogue pids mismatch: expected [202,301], got \(activePids.sorted())"
+                }
+                return nil
+            }
+        }
+
         print("==================================================")
-        print("T2 总结: \(passedScenarios)/29 场景通过 | 失败数=\(failedScenarios.count)")
+        print("T2 总结: \(passedScenarios)/36 场景通过 | 失败数=\(failedScenarios.count)")
         for f in failedScenarios { print("  ! \(f)") }
         print("==================================================")
-        return (passedScenarios == 29 && failedScenarios.isEmpty) ? 0 : 1
+        return (passedScenarios == 36 && failedScenarios.isEmpty) ? 0 : 1
     }
 
     // MARK: - T3: Dual Watchdog Hot-Path, Monotonic Budget, IPMasker, Sanitize & 0600 (`--test-fast-watchdog`)
@@ -1672,12 +1819,17 @@ struct ClaudeGuardMain {
             let scutilOn = "HTTPEnable : 1\nHTTPProxy : 127.0.0.1\nHTTPPort : \(proxyPort)\nHTTPSEnable : 1\nHTTPSProxy : 127.0.0.1\nHTTPSPort : \(proxyPort)\n"
             let scutilOff = "HTTPEnable : 0\nHTTPSEnable : 0\n"
 
-            func makeFastDeps(env: ClashEnvironment, sysOn: Bool = true) -> CheckDependencies {
+            func makeFastDeps(
+                env: ClashEnvironment,
+                sysOn: Bool = true,
+                luluSnapshot: LuLuAuditSnapshot = .healthyMock()
+            ) -> CheckDependencies {
                 var d = CheckDependencies.live
                 d.detectEnvironment = { _ in env }
                 d.readScutilProxy = { CommandOutput(exitCode: 0, stdout: sysOn ? scutilOn : scutilOff, stderr: "", timedOut: false, elapsedMs: 1) }
                 d.readIfconfig = { CommandOutput(exitCode: 0, stdout: "lo0:\n", stderr: "", timedOut: false, elapsedMs: 1) }
                 d.readSystemProxiesDict = { sysOn ? sysProxiesOn : [kSCPropNetProxiesHTTPEnable as String: 0] }
+                d.readLuLuAuditSnapshot = { _ in luluSnapshot }
                 return d
             }
 
@@ -1740,6 +1892,15 @@ struct ClaudeGuardMain {
             let fLuLuOff = CheckEngine.runFastLocalWatchdog(config: cfgNoLuLu, expectedNode: "JP-NODE-01", dependencies: makeFastDeps(env: envNoLuLu))
             let hLuLuOff = pg.runZeroSubprocessFastCheck(config: cfgNoLuLu, env: envNoLuLu, expectedNode: "JP-NODE-01", dependencies: makeFastDeps(env: envNoLuLu))
             assertCheck("T3-1g LuLu dual switch", !fLuLuOn.ok && hLuLuOn != nil && fLuLuOff.ok && hLuLuOff == nil)
+
+            // 8. LuLu preferences tamper mid-session (disabled=true or allowLocalHost=true) -> both watchdogs fail-closed
+            let snapDisabled = LuLuAuditSnapshot.healthyMock(disabled: true)
+            let snapAllowLocal = LuLuAuditSnapshot.healthyMock(allowLocalHost: true)
+            let fDis = CheckEngine.runFastLocalWatchdog(config: cfg, expectedNode: "JP-NODE-01", dependencies: makeFastDeps(env: baseEnv, luluSnapshot: snapDisabled))
+            let hDis = pg.runZeroSubprocessFastCheck(config: cfg, env: baseEnv, expectedNode: "JP-NODE-01", dependencies: makeFastDeps(env: baseEnv, luluSnapshot: snapDisabled))
+            let fLoc = CheckEngine.runFastLocalWatchdog(config: cfg, expectedNode: "JP-NODE-01", dependencies: makeFastDeps(env: baseEnv, luluSnapshot: snapAllowLocal))
+            let hLoc = pg.runZeroSubprocessFastCheck(config: cfg, env: baseEnv, expectedNode: "JP-NODE-01", dependencies: makeFastDeps(env: baseEnv, luluSnapshot: snapAllowLocal))
+            assertCheck("T3-1h LuLu disabled & allowLocalHost=true rejected mid-session", !fDis.ok && hDis != nil && !fLoc.ok && hLoc != nil)
 
             // ② Non-blocking MonotonicDeadline timeout & shared budget across /configs + /proxies + /rules
             slowCtrl.configureHealthyGlobal(node: "JP-NODE-01", hangSeconds: 3.0)
@@ -3085,7 +3246,7 @@ struct ClaudeGuardMain {
         print("  [SKIP] #7b 公网直连 IPv6 探针: SKIPPED (DEFAULT_LOCAL_METADATA_ONLY)")
         print("  [SKIP] #8 Clash 控制器实时路由查询: SKIPPED (DEFAULT_LOCAL_METADATA_ONLY)")
 
-        // 7. LuLu metadata (if required)
+        // 7. LuLu metadata & real plist/rules inspection (if required)
         if liveConfig.requireLuLu {
             let extList = ShellHelper.runMetadata(executable: "/usr/bin/systemextensionsctl", arguments: ["list"], timeoutSeconds: 4)
             let extActivated = extList.stdout.split(separator: "\n").contains {
@@ -3093,7 +3254,20 @@ struct ClaudeGuardMain {
                 return l.contains("com.objective-see.lulu.extension") && l.contains("activated enabled")
             }
             if env.luluInstalled && env.luluAppRunning && env.luluExtensionRunning && extActivated {
-                print("  [OK]   #9 LuLu 主程序与网络扩展在线")
+                let snap = CheckEngine.readLiveLuLuAuditSnapshot(includeRules: true)
+                let eval = CheckEngine.evaluateLuLuSnapshot(
+                    snap,
+                    config: liveConfig,
+                    requireDesktopRules: ClaudeAppLock.exists(),
+                    requireCLIRules: !ClaudeAppLock.cliBinaryPaths().isEmpty
+                )
+                if eval.ok {
+                    print("  [OK]   #9 LuLu 实读校验通过: \(eval.shortStatus)")
+                } else {
+                    let msg = "#9 LuLu 实读校验未通过 [\(eval.shortStatus)]: \(eval.detail)"
+                    findings.append(msg)
+                    print("  [FIND] \(msg)")
+                }
             } else {
                 let msg = "#9 LuLu 防火墙未完全激活 (installed=\(env.luluInstalled), app=\(env.luluAppRunning), ext=\(env.luluExtensionRunning), activated=\(extActivated))"
                 findings.append(msg)

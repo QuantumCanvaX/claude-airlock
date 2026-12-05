@@ -6,6 +6,46 @@ import UserNotifications
 
 enum ClaudeAppLock {
     static let executablePath = "/Applications/Claude.app/Contents/MacOS/Claude"
+    static let shipItPath = "/Applications/Claude.app/Contents/Frameworks/Squirrel.framework/Versions/A/Resources/ShipIt"
+
+    private static let transientMutex = NSLock()
+    private static var transientUnlockedCounts: [String: Int] = [:]
+
+    static func beginTransientUnlock(path: String) {
+        let real = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        transientMutex.lock()
+        transientUnlockedCounts[real, default: 0] += 1
+        transientMutex.unlock()
+    }
+
+    static func endTransientUnlock(path: String) {
+        let real = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        transientMutex.lock()
+        if let cur = transientUnlockedCounts[real] {
+            if cur <= 1 {
+                transientUnlockedCounts.removeValue(forKey: real)
+            } else {
+                transientUnlockedCounts[real] = cur - 1
+            }
+        }
+        transientMutex.unlock()
+    }
+
+    static func isTransientlyUnlocked(path: String) -> Bool {
+        let real = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        transientMutex.lock()
+        defer { transientMutex.unlock() }
+        return (transientUnlockedCounts[real] ?? 0) > 0
+    }
+
+    static func shipItExists() -> Bool {
+        FileManager.default.fileExists(atPath: shipItPath)
+    }
+
+    static func isShipItLocked() -> Bool {
+        guard shipItExists() else { return true }
+        return isFileLocked(path: shipItPath)
+    }
 
     enum LockError: LocalizedError {
         case notFound
@@ -68,10 +108,10 @@ enum ClaudeAppLock {
         return (st.st_mode & 0o111) == 0
     }
 
-    /// Returns true if /Applications/Claude.app/Contents/MacOS/Claude exists and has NO execute bits (0o111 == 0).
+    /// Returns true if /Applications/Claude.app/Contents/MacOS/Claude (and ShipIt if present) has NO execute bits (0o111 == 0).
     static func isDesktopLocked() -> Bool {
         guard exists() else { return true }
-        return isFileLocked(path: executablePath)
+        return isFileLocked(path: executablePath) && isShipItLocked()
     }
 
     /// Returns true if all discovered CLI `claude` binaries have NO execute bits (0o111 == 0).
@@ -114,12 +154,91 @@ enum ClaudeAppLock {
     }
 
     @discardableResult
-    static func setDesktopLocked(_ lock: Bool) -> Result<Void, LockError> {
+    static func setDesktopLocked(_ lock: Bool, includeShipIt: Bool = true) -> Result<Void, LockError> {
         let result = setFileLocked(lock, path: executablePath)
         if case .success = result {
             GuardLogger.shared.info(lock ? "已锁定原版 Claude.app（去掉执行权限，防止直接双击误开）" : "已解锁原版 Claude.app（恢复执行权限）")
         }
+        if includeShipIt && shipItExists() {
+            let shipRes = setFileLocked(lock, path: shipItPath)
+            if case .success = shipRes {
+                GuardLogger.shared.info(lock ? "已锁定 Squirrel ShipIt 自动更新器（去掉执行权限，防止静默覆写与脱管重启）" : "已解锁 Squirrel ShipIt 自动更新器")
+            }
+        }
         return result
+    }
+
+    struct AutoLockReport: Equatable {
+        var relockedDesktop: Bool = false
+        var relockedShipIt: Bool = false
+        var relockedCLIs: [String] = []
+        var permissionDenied: Bool = false
+
+        var didRelockAnything: Bool {
+            relockedDesktop || relockedShipIt || !relockedCLIs.isEmpty
+        }
+    }
+
+    /// Scans Desktop Claude, ShipIt, and all CLI versions under ~/.local/share/claude/versions;
+    /// immediately re-locks any file that regained +x outside a transient launch window.
+    static func ensureAllLockedQuietly() -> AutoLockReport {
+        var report = AutoLockReport()
+
+        for target in cliBinaryPaths() {
+            if isTransientlyUnlocked(path: target) { continue }
+            if !isFileLocked(path: target) {
+                switch setFileLocked(true, path: target) {
+                case .success:
+                    report.relockedCLIs.append(target)
+                case .failure(.permissionDenied):
+                    report.permissionDenied = true
+                case .failure:
+                    break
+                }
+            }
+        }
+
+        if exists() && !isTransientlyUnlocked(path: executablePath) && !isFileLocked(path: executablePath) {
+            switch setFileLocked(true, path: executablePath) {
+            case .success:
+                report.relockedDesktop = true
+            case .failure(.permissionDenied):
+                report.permissionDenied = true
+            case .failure:
+                break
+            }
+        }
+
+        if shipItExists() && !isTransientlyUnlocked(path: shipItPath) && !isFileLocked(path: shipItPath) {
+            switch setFileLocked(true, path: shipItPath) {
+            case .success:
+                report.relockedShipIt = true
+            case .failure(.permissionDenied):
+                report.permissionDenied = true
+            case .failure:
+                break
+            }
+        }
+
+        return report
+    }
+
+    /// Pure testable helper for unit tests: locks any executable regular file inside a given directory.
+    static func lockUnlockedRegularFiles(inDirectory dirPath: String) -> [String] {
+        let fm = FileManager.default
+        guard let entries = try? fm.contentsOfDirectory(atPath: dirPath) else { return [] }
+        var locked: [String] = []
+        for name in entries.sorted() where !name.hasPrefix(".") {
+            let full = "\(dirPath)/\(name)"
+            var st = stat()
+            guard lstat(full, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { continue }
+            if !isFileLocked(path: full) {
+                if case .success = setFileLocked(true, path: full) {
+                    locked.append(full)
+                }
+            }
+        }
+        return locked
     }
 
     @discardableResult
@@ -419,9 +538,17 @@ final class ProcessGuard {
     private var networkWatchdogTimer: DispatchSourceTimer?
     private var livenessTimer: DispatchSourceTimer?
 
+    // Always-on background protection (runs even when phase == .idle in live GUI mode)
+    private var backgroundMonitorTimer: DispatchSourceTimer?
+    private var cliVersionsDirSource: DispatchSourceFileSystemObject?
+    private var backgroundProtectionEnabled: Bool = false
+    private var userExplicitlyUnlocked: Bool = false
+
     var onSessionsChanged: (([ManagedSession]) -> Void)?
     var onWatchdogCheckPassed: ((Date, String) -> Void)?
     var onWatchdogAlertAndKilled: ((String) -> Void)?
+    var onLockStateChanged: ((_ locked: Bool, _ permissionDenied: Bool) -> Void)?
+    var onRogueProcessIntercepted: ((String) -> Void)?
 
     init(sandboxMode: Bool = false, fixedGatePort: UInt16 = LocalGateProxy.defaultPort) {
         self.sandboxMode = sandboxMode
@@ -1025,17 +1152,22 @@ final class ProcessGuard {
             terminateAllDesktopClaudeProcesses(freezeFirst: false)
         }
 
-        let wasLocked = ClaudeAppLock.isDesktopLocked()
+        let wasLocked = !ClaudeAppLock.isFileLocked(path: exePath) ? false : true
+        ClaudeAppLock.beginTransientUnlock(path: exePath)
         if wasLocked {
-            if case .failure(let lockErr) = ClaudeAppLock.setDesktopLocked(false) {
+            if case .failure(let lockErr) = ClaudeAppLock.setDesktopLocked(false, includeShipIt: false) {
+                ClaudeAppLock.endTransientUnlock(path: exePath)
                 GuardLogger.shared.error("瞬时解锁 Claude.app 失败: \(lockErr.localizedDescription)")
                 return .failure(lockErr)
             }
         }
         defer {
             if wasLocked {
-                _ = ClaudeAppLock.setDesktopLocked(true)
+                _ = ClaudeAppLock.setDesktopLocked(true, includeShipIt: true)
+            } else if ClaudeAppLock.shipItExists() && !ClaudeAppLock.isShipItLocked() {
+                _ = ClaudeAppLock.setDesktopLocked(true, includeShipIt: true)
             }
+            ClaudeAppLock.endTransientUnlock(path: exePath)
         }
 
         let process = Process()
@@ -1053,6 +1185,9 @@ final class ProcessGuard {
         mergedEnv["https_proxy"] = proxyURL
         mergedEnv["all_proxy"] = proxyURL
         mergedEnv["NODE_USE_ENV_PROXY"] = "1"
+        mergedEnv["CLAUDE_AIRLOCK_GUARDED"] = "1"
+        mergedEnv["CLAUDE_AIRLOCK_GATE_PORT"] = "\(Int(LocalGateProxy.defaultPort))"
+        mergedEnv["DISABLE_AUTOUPDATER"] = "1"
         process.environment = mergedEnv
 
         do {
@@ -1112,6 +1247,9 @@ final class ProcessGuard {
         export https_proxy=\(shQuote(proxyURL))
         export all_proxy=\(shQuote(proxyURL))
         export NODE_USE_ENV_PROXY='1'
+        export CLAUDE_AIRLOCK_GUARDED='1'
+        export CLAUDE_AIRLOCK_GATE_PORT='\(Int(LocalGateProxy.defaultPort))'
+        export DISABLE_AUTOUPDATER='1'
         cd \(shQuote(workdir)) || cd "$HOME"
         echo $$ > \(shQuote(pidFileURL.path))
         exec \(shQuote(claudeBin))
@@ -1126,8 +1264,10 @@ final class ProcessGuard {
 
         let realClaudeBin = URL(fileURLWithPath: claudeBin).resolvingSymlinksInPath().path
         let wasCLILocked = ClaudeAppLock.isFileLocked(path: realClaudeBin)
+        ClaudeAppLock.beginTransientUnlock(path: realClaudeBin)
         if wasCLILocked {
             if case .failure(let lockErr) = ClaudeAppLock.setCLILocked(false, specificPath: realClaudeBin) {
+                ClaudeAppLock.endTransientUnlock(path: realClaudeBin)
                 GuardLogger.shared.error("瞬时解锁终端 claude 失败: \(lockErr.localizedDescription)")
                 return .failure(lockErr)
             }
@@ -1136,6 +1276,7 @@ final class ProcessGuard {
             if wasCLILocked {
                 _ = ClaudeAppLock.setCLILocked(true, specificPath: realClaudeBin)
             }
+            ClaudeAppLock.endTransientUnlock(path: realClaudeBin)
         }
 
         let terminal = chooseTerminal(preferred: config.terminalChoice)
@@ -1215,6 +1356,9 @@ final class ProcessGuard {
             if remaining.isEmpty && self.pendingLaunches.isEmpty {
                 GuardLogger.shared.info("检测到 \(label) (PID \(pid)) 已自行退出，无剩余受管会话与在途启动，已关闭门禁并结束守护")
                 _ = self.invalidateEpochLocked(freezeFirst: false, reason: nil)
+                if !self.sandboxMode && removed.session.target == .desktopApp {
+                    self.schedulePostDesktopExitShipItSweepLocked()
+                }
             } else {
                 GuardLogger.shared.info("检测到 \(label) (PID \(pid)) 已自行退出，继续守护其余 \(remaining.count) 个会话（在途启动 \(self.pendingLaunches.count)）")
                 DispatchQueue.main.async {
@@ -1588,6 +1732,11 @@ final class ProcessGuard {
             } else if !env.luluAppRunning {
                 return "LuLu 主程序未运行"
             }
+            let luluPrefs = deps.readLuLuAuditSnapshot(false)
+            let prefEval = CheckEngine.evaluateLuLuPreferences(luluPrefs, config: config)
+            if !prefEval.ok {
+                return "LuLu 配置异常：\(prefEval.reason)"
+            }
         }
 
         if !deps.isTCPPortOpen("127.0.0.1", env.proxyPort, effDeadline) {
@@ -1792,5 +1941,302 @@ final class ProcessGuard {
             arguments: ["-e", "display notification \"\(escaped)（已终止受保护会话）\" with title \"Claude 安全启动 · 异常警报\" sound name \"Basso\""],
             timeoutSeconds: 3
         )
+    }
+
+    // MARK: - Always-On Background Protection (CLI Auto-Lock + ShipIt / Rogue Process Killer)
+
+    struct ProcessTableEntry: Equatable {
+        let pid: Int32
+        let ppid: Int32
+        let args: String
+    }
+
+    struct RogueProcessMatch: Equatable {
+        let pid: Int32
+        let kind: String
+        let args: String
+    }
+
+    static func parseProcessTable(_ stdout: String) -> [ProcessTableEntry] {
+        var result: [ProcessTableEntry] = []
+        for rawLine in stdout.split(separator: "\n", omittingEmptySubsequences: true) {
+            var s = Substring(rawLine).drop(while: { $0 == " " || $0 == "\t" })
+            guard let sp1 = s.firstIndex(where: { $0 == " " || $0 == "\t" }),
+                  let pid = Int32(s[..<sp1]) else {
+                continue
+            }
+            s = s[sp1...].drop(while: { $0 == " " || $0 == "\t" })
+            guard let sp2 = s.firstIndex(where: { $0 == " " || $0 == "\t" }),
+                  let ppid = Int32(s[..<sp2]) else {
+                continue
+            }
+            let args = String(s[sp2...].drop(while: { $0 == " " || $0 == "\t" }))
+            if !args.isEmpty {
+                result.append(ProcessTableEntry(pid: pid, ppid: ppid, args: args))
+            }
+        }
+        return result
+    }
+
+    private static func matchesExactExecutablePrefix(_ args: String, exactPath: String) -> Bool {
+        args == exactPath || args.hasPrefix(exactPath + " ") || args.hasPrefix(exactPath + "\t")
+    }
+
+    /// Pure deterministic classifier for unguarded Claude Desktop / ShipIt / Claude Code CLI processes.
+    static func detectRogueClaudeProcesses(
+        table: [ProcessTableEntry],
+        managedDesktopPids: Set<Int32>,
+        managedCLIPids: Set<Int32>,
+        myPid: Int32,
+        homeDir: String,
+        blockShipIt: Bool = true
+    ) -> [RogueProcessMatch] {
+        var childrenMap: [Int32: [Int32]] = [:]
+        for entry in table {
+            childrenMap[entry.ppid, default: []].append(entry.pid)
+        }
+
+        func expandDescendants(_ roots: Set<Int32>) -> Set<Int32> {
+            var visited = roots
+            var stack = Array(roots)
+            while let cur = stack.popLast() {
+                for child in childrenMap[cur] ?? [] where !visited.contains(child) {
+                    visited.insert(child)
+                    stack.append(child)
+                }
+            }
+            return visited
+        }
+
+        let authorizedDesktopTree = expandDescendants(managedDesktopPids)
+        let authorizedCLITree = expandDescendants(managedCLIPids)
+        let hasManagedDesktop = !managedDesktopPids.isEmpty
+
+        let shipItPrefix = "/Applications/Claude.app/Contents/Frameworks/Squirrel.framework/Versions/A/Resources/ShipIt"
+        let desktopPrefix = "/Applications/Claude.app/"
+        let cliVersionsPrefix = "\(homeDir)/.local/share/claude/versions/"
+        let desktopEmbeddedCLIDir = "\(homeDir)/Library/Application Support/Claude/claude-code/"
+        let exactCLICandidates = [
+            "\(homeDir)/.local/bin/claude",
+            "/opt/homebrew/bin/claude",
+            "/usr/local/bin/claude"
+        ]
+        let ideExtensionPrefixes = [
+            "\(homeDir)/.antigravity/extensions/anthropic.claude-code-",
+            "\(homeDir)/.vscode/extensions/anthropic.claude-code-",
+            "\(homeDir)/.cursor/extensions/anthropic.claude-code-"
+        ]
+
+        var rogues: [RogueProcessMatch] = []
+        for entry in table {
+            if entry.pid == myPid { continue }
+            let args = entry.args
+
+            // 1) ShipIt auto-updater is ALWAYS blocked when protection is enforced
+            if blockShipIt && matchesExactExecutablePrefix(args, exactPath: shipItPrefix) {
+                rogues.append(RogueProcessMatch(pid: entry.pid, kind: "ShipIt 静默更新器", args: args))
+                continue
+            }
+
+            // 2) Claude Desktop app & Electron Helpers: rogue whenever no managed desktop session exists
+            if args.hasPrefix(desktopPrefix) {
+                if !hasManagedDesktop && !authorizedDesktopTree.contains(entry.pid) {
+                    rogues.append(RogueProcessMatch(pid: entry.pid, kind: "脱管 Claude 桌面端", args: args))
+                }
+                continue
+            }
+
+            // 3) Desktop embedded Claude Code binary: allowed only under a managed desktop or CLI session
+            if args.hasPrefix(desktopEmbeddedCLIDir) {
+                if !hasManagedDesktop && !authorizedDesktopTree.contains(entry.pid) && !authorizedCLITree.contains(entry.pid) {
+                    rogues.append(RogueProcessMatch(pid: entry.pid, kind: "脱管桌面内嵌 CLI", args: args))
+                }
+                continue
+            }
+
+            // 4) Standalone terminal Claude Code binaries (~/.local/share/claude/versions/* or symlinked claude)
+            let isStandaloneCLI = args.hasPrefix(cliVersionsPrefix)
+                || exactCLICandidates.contains(where: { matchesExactExecutablePrefix(args, exactPath: $0) })
+            if isStandaloneCLI {
+                if !authorizedCLITree.contains(entry.pid) && !authorizedDesktopTree.contains(entry.pid) {
+                    rogues.append(RogueProcessMatch(pid: entry.pid, kind: "脱管终端 Claude Code", args: args))
+                }
+                continue
+            }
+
+            // 5) IDE extension native claude binary
+            let isIDEClaude = ideExtensionPrefixes.contains(where: { args.hasPrefix($0) })
+                && args.contains("/resources/native-binary/claude")
+            if isIDEClaude {
+                if !authorizedCLITree.contains(entry.pid) && !authorizedDesktopTree.contains(entry.pid) {
+                    rogues.append(RogueProcessMatch(pid: entry.pid, kind: "脱管 IDE Claude Code", args: args))
+                }
+                continue
+            }
+        }
+        return rogues
+    }
+
+    func setUserExplicitlyUnlocked(_ unlocked: Bool) {
+        queue.async { [weak self] in
+            self?.userExplicitlyUnlocked = unlocked
+        }
+    }
+
+    /// Starts continuous background protection (CLI versions directory kqueue watcher + 1s lock/rogue-process reconciliation).
+    /// Runs even while `phase == .idle` in live GUI mode so ShipIt relaunches and newly installed CLI binaries are caught immediately.
+    func startBackgroundProtection() {
+        guard !sandboxMode else { return }
+        queue.async { [weak self] in
+            guard let self, !self.backgroundProtectionEnabled else { return }
+            self.backgroundProtectionEnabled = true
+
+            self.bindCLIVersionsDirWatcherLocked()
+
+            let timer = DispatchSource.makeTimerSource(queue: self.queue)
+            timer.schedule(deadline: .now() + .milliseconds(800), repeating: .seconds(1))
+            timer.setEventHandler { [weak self] in
+                self?.runBackgroundProtectionPassLocked(trigger: "定时巡检")
+            }
+            self.backgroundMonitorTimer = timer
+            timer.resume()
+
+            GuardLogger.shared.info("已启动常驻后台防脱管保护（监听 ~/.local/share/claude/versions 新版本自动补锁 + ShipIt/脱管进程查杀）")
+        }
+    }
+
+    func stopBackgroundProtection() {
+        queue.sync {
+            self.backgroundProtectionEnabled = false
+            self.backgroundMonitorTimer?.cancel()
+            self.backgroundMonitorTimer = nil
+            self.cliVersionsDirSource?.cancel()
+            self.cliVersionsDirSource = nil
+        }
+    }
+
+    private func bindCLIVersionsDirWatcherLocked() {
+        cliVersionsDirSource?.cancel()
+        cliVersionsDirSource = nil
+        guard backgroundProtectionEnabled else { return }
+
+        let versionsDir = "\(FileManager.default.homeDirectoryForCurrentUser.path)/.local/share/claude/versions"
+        let fd = open(versionsDir, O_EVTONLY)
+        guard fd >= 0 else { return }
+
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fd,
+            eventMask: [.write, .rename, .delete, .extend, .attrib],
+            queue: queue
+        )
+        source.setEventHandler { [weak self, weak source] in
+            guard let self, self.backgroundProtectionEnabled else { return }
+            let flags = source?.data ?? []
+            self.runBackgroundProtectionPassLocked(trigger: "versions 目录变更事件")
+            if flags.contains(.rename) || flags.contains(.delete) {
+                self.queue.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self] in
+                    self?.bindCLIVersionsDirWatcherLocked()
+                }
+            }
+        }
+        source.setCancelHandler {
+            close(fd)
+        }
+        self.cliVersionsDirSource = source
+        source.resume()
+    }
+
+    private func schedulePostDesktopExitShipItSweepLocked() {
+        guard backgroundProtectionEnabled else { return }
+        for delayMs in [400, 1200, 2500, 4500] {
+            queue.asyncAfter(deadline: .now() + .milliseconds(delayMs)) { [weak self] in
+                self?.runBackgroundProtectionPassLocked(trigger: "桌面端退出后 ShipIt 复检(+\(delayMs)ms)")
+            }
+        }
+    }
+
+    private func runBackgroundProtectionPassLocked(trigger: String) {
+        guard !sandboxMode, backgroundProtectionEnabled, !userExplicitlyUnlocked else { return }
+        // Never race with an in-flight managed launch
+        guard pendingLaunches.isEmpty else { return }
+
+        // If ~/.local/share/claude/versions appeared after launch, bind kqueue watcher now
+        if cliVersionsDirSource == nil {
+            let versionsDir = "\(FileManager.default.homeDirectoryForCurrentUser.path)/.local/share/claude/versions"
+            if FileManager.default.fileExists(atPath: versionsDir) {
+                bindCLIVersionsDirWatcherLocked()
+            }
+        }
+
+        let managedDesktopPids = Set(entries.values.filter { $0.session.target == .desktopApp }.map(\.session.pid))
+        let managedCLIPids = Set(entries.values.filter { $0.session.target == .cliTerminal }.map(\.session.pid))
+
+        // Dispatch blocking ps/fchmod I/O off `self.queue`
+        watchdogIOQueue.async { [weak self] in
+            guard let self else { return }
+
+            // 1) Auto-lock any newly installed CLI binary or ShipIt-overwritten Claude.app
+            let lockReport = ClaudeAppLock.ensureAllLockedQuietly()
+            if lockReport.didRelockAnything {
+                var items: [String] = []
+                if lockReport.relockedDesktop { items.append("Claude.app") }
+                if lockReport.relockedShipIt { items.append("ShipIt") }
+                if !lockReport.relockedCLIs.isEmpty {
+                    let names = lockReport.relockedCLIs.map { URL(fileURLWithPath: $0).lastPathComponent }
+                    items.append("CLI(\(names.joined(separator: ", ")))")
+                }
+                GuardLogger.shared.warn("[\(trigger)] 检测到未锁定的 Claude 可执行文件（新安装或静默更新覆写），已自动补锁：\(items.joined(separator: " + "))")
+                let nowLocked = ClaudeAppLock.isLocked()
+                DispatchQueue.main.async {
+                    self.onLockStateChanged?(nowLocked, lockReport.permissionDenied)
+                }
+            } else if lockReport.permissionDenied {
+                let nowLocked = ClaudeAppLock.isLocked()
+                DispatchQueue.main.async {
+                    self.onLockStateChanged?(nowLocked, true)
+                }
+            }
+
+            // 2) Scan for rogue unguarded Claude processes (ShipIt stealth-relaunch or direct terminal `claude`)
+            let ps = ShellHelper.runMetadata(executable: "/bin/ps", arguments: ["-axo", "pid=,ppid=,args="], timeoutSeconds: 2)
+            guard ps.exitCode == 0 else { return }
+            let table = ProcessGuard.parseProcessTable(ps.stdout)
+            let homeDir = FileManager.default.homeDirectoryForCurrentUser.path
+            let rogues = ProcessGuard.detectRogueClaudeProcesses(
+                table: table,
+                managedDesktopPids: managedDesktopPids,
+                managedCLIPids: managedCLIPids,
+                myPid: getpid(),
+                homeDir: homeDir,
+                blockShipIt: true
+            )
+            guard !rogues.isEmpty else { return }
+
+            // Re-verify on state queue that no new launch started in the meantime
+            let stillRogue: Bool = self.queue.sync {
+                guard self.backgroundProtectionEnabled, !self.userExplicitlyUnlocked, self.pendingLaunches.isEmpty else {
+                    return false
+                }
+                let latestDesktop = Set(self.entries.values.filter { $0.session.target == .desktopApp }.map(\.session.pid))
+                let latestCLI = Set(self.entries.values.filter { $0.session.target == .cliTerminal }.map(\.session.pid))
+                return latestDesktop == managedDesktopPids && latestCLI == managedCLIPids
+            }
+            guard stillRogue else { return }
+
+            for r in rogues { _ = kill(r.pid, SIGSTOP) }
+            for r in rogues { _ = kill(r.pid, SIGKILL) }
+            _ = ClaudeAppLock.ensureAllLockedQuietly()
+
+            let kinds = Array(Set(rogues.map(\.kind))).sorted().joined(separator: "、")
+            let pidList = rogues.map { String($0.pid) }.joined(separator: ", ")
+            let msg = "检测到未受 17897 门禁保护的\(kinds)（PID \(pidList)），已立即查杀并补锁！请仅通过「Claude 安全启动」打开"
+            GuardLogger.shared.error("[\(trigger)] \(msg)")
+            self.sendAlertNotification(reason: msg)
+            let nowLocked = ClaudeAppLock.isLocked()
+            DispatchQueue.main.async {
+                self.onLockStateChanged?(nowLocked, false)
+                self.onRogueProcessIntercepted?(msg)
+            }
+        }
     }
 }

@@ -357,13 +357,14 @@ struct GuardConfig: Codable, Equatable {
     var maxLatencyMs: Int = 6000
     var requireGlobalMode: Bool = true
     var requireLuLu: Bool = FileManager.default.fileExists(atPath: "/Applications/LuLu.app")
+    var requireLuLuStrictLocalhost: Bool = true
     var enableDirectIPv6Probe: Bool = false
     var themeMode: AppThemeMode = .light
 
     enum CodingKeys: String, CodingKey {
         case expectedIP, expectedCountry, minScore, expectedProfileUID, expectedProfileName, expectedProfileHost, expectedProfileURL
         case allowedProfiles
-        case launchTarget, terminalChoice, cliWorkingDirectory, maxLatencyMs, requireGlobalMode, requireLuLu
+        case launchTarget, terminalChoice, cliWorkingDirectory, maxLatencyMs, requireGlobalMode, requireLuLu, requireLuLuStrictLocalhost
         case enableDirectIPv6Probe, themeMode
     }
 
@@ -396,6 +397,7 @@ struct GuardConfig: Codable, Equatable {
         maxLatencyMs = try c.decodeIfPresent(Int.self, forKey: .maxLatencyMs) ?? def.maxLatencyMs
         requireGlobalMode = try c.decodeIfPresent(Bool.self, forKey: .requireGlobalMode) ?? def.requireGlobalMode
         requireLuLu = try c.decodeIfPresent(Bool.self, forKey: .requireLuLu) ?? def.requireLuLu
+        requireLuLuStrictLocalhost = try c.decodeIfPresent(Bool.self, forKey: .requireLuLuStrictLocalhost) ?? true
         enableDirectIPv6Probe = try c.decodeIfPresent(Bool.self, forKey: .enableDirectIPv6Probe) ?? false
         themeMode = try c.decodeIfPresent(AppThemeMode.self, forKey: .themeMode) ?? .light
     }
@@ -647,6 +649,7 @@ struct AuthorizedSubprocessRequest: Equatable {
     static let allowedReadOnlyMetadataCommands: [(executable: String, arguments: [String])] = [
         ("/bin/ps", ["-axww", "-o", "pid=,args="]),
         ("/bin/ps", ["-axo", "pid=,ppid="]),
+        ("/bin/ps", ["-axo", "pid=,ppid=,args="]),
         ("/sbin/ifconfig", []),
         ("/usr/sbin/scutil", ["--proxy"]),
         ("/usr/bin/systemextensionsctl", ["list"])
@@ -1442,7 +1445,7 @@ struct CheckItem: Identifiable, Equatable {
             CheckItem(id: 8, title: config.requireGlobalMode ? "Clash 全局模式与固定节点连通正常" : "Clash 实际路由节点连通正常")
         ]
         if config.requireLuLu {
-            list.append(CheckItem(id: 9, title: "LuLu 防火墙进程与扩展已激活"))
+            list.append(CheckItem(id: 9, title: config.requireLuLuStrictLocalhost ? "LuLu 防火墙激活与 17897 严格规则" : "LuLu 防火墙激活与出站规则"))
         }
         return list
     }
@@ -1521,12 +1524,68 @@ final class OutboundAttemptRecorder {
     }
 }
 
+struct LuLuRuleSummary: Equatable {
+    let groupKey: String
+    let action: Int          // 0 = Block, 1 = Allow
+    let endpointAddr: String // e.g. "127.0.0.1" or "*"
+    let endpointPort: String // e.g. "17897" or "*"
+    let isDisabled: Bool
+    let path: String
+}
+
+struct LuLuAuditSnapshot: Equatable {
+    var prefsReadable: Bool = false
+    var disabled: Bool? = nil
+    var passiveMode: Bool? = nil
+    var allowLocalHost: Bool? = nil
+    var rulesReadable: Bool = false
+    var rules: [LuLuRuleSummary] = []
+    var parseError: String? = nil
+
+    static func healthyMock(
+        disabled: Bool = false,
+        passiveMode: Bool = false,
+        allowLocalHost: Bool = false,
+        extraRules: [LuLuRuleSummary] = [],
+        omitGroup: String? = nil
+    ) -> LuLuAuditSnapshot {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        var rules: [LuLuRuleSummary] = [
+            LuLuRuleSummary(groupKey: "com.anthropic.claudefordesktop:Developer ID Application: Anthropic PBC (Q6L2SF6YDW)", action: 1, endpointAddr: "127.0.0.1", endpointPort: "17897", isDisabled: false, path: "/Applications/Claude.app/Contents/MacOS/Claude"),
+            LuLuRuleSummary(groupKey: "com.anthropic.claudefordesktop:Developer ID Application: Anthropic PBC (Q6L2SF6YDW)", action: 0, endpointAddr: "*", endpointPort: "*", isDisabled: false, path: "/Applications/Claude.app/Contents/MacOS/Claude"),
+            LuLuRuleSummary(groupKey: "com.anthropic.claudefordesktop.helper:Developer ID Application: Anthropic PBC (Q6L2SF6YDW)", action: 1, endpointAddr: "127.0.0.1", endpointPort: "17897", isDisabled: false, path: "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper"),
+            LuLuRuleSummary(groupKey: "com.anthropic.claudefordesktop.helper:Developer ID Application: Anthropic PBC (Q6L2SF6YDW)", action: 0, endpointAddr: "*", endpointPort: "*", isDisabled: false, path: "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper"),
+            LuLuRuleSummary(groupKey: "ShipIt:Developer ID Application: Anthropic PBC (Q6L2SF6YDW)", action: 0, endpointAddr: "*", endpointPort: "*", isDisabled: false, path: "/Applications/Claude.app/Contents/Frameworks/Squirrel.framework/Versions/A/Resources/ShipIt"),
+            LuLuRuleSummary(groupKey: "com.anthropic.claude-code:Developer ID Application: Anthropic PBC (Q6L2SF6YDW)", action: 1, endpointAddr: "127.0.0.1", endpointPort: "17897", isDisabled: false, path: "\(home)/.local/share/claude/versions/2.1.336"),
+            LuLuRuleSummary(groupKey: "com.anthropic.claude-code:Developer ID Application: Anthropic PBC (Q6L2SF6YDW)", action: 0, endpointAddr: "*", endpointPort: "*", isDisabled: false, path: "\(home)/.local/share/claude/versions/2.1.336"),
+            LuLuRuleSummary(groupKey: "\(home)/.local/share/claude/versions", action: 1, endpointAddr: "127.0.0.1", endpointPort: "17897", isDisabled: false, path: "\(home)/.local/share/claude/versions"),
+            LuLuRuleSummary(groupKey: "\(home)/.local/share/claude/versions", action: 0, endpointAddr: "*", endpointPort: "*", isDisabled: false, path: "\(home)/.local/share/claude/versions"),
+            LuLuRuleSummary(groupKey: "\(home)/Library/Application Support/Claude/claude-code", action: 1, endpointAddr: "127.0.0.1", endpointPort: "17897", isDisabled: false, path: "\(home)/Library/Application Support/Claude/claude-code"),
+            LuLuRuleSummary(groupKey: "\(home)/Library/Application Support/Claude/claude-code", action: 0, endpointAddr: "*", endpointPort: "*", isDisabled: false, path: "\(home)/Library/Application Support/Claude/claude-code")
+        ]
+        if let omitGroup {
+            rules.removeAll { $0.groupKey.lowercased().contains(omitGroup.lowercased()) }
+        }
+        rules.append(contentsOf: extraRules)
+        return LuLuAuditSnapshot(
+            prefsReadable: true,
+            disabled: disabled,
+            passiveMode: passiveMode,
+            allowLocalHost: allowLocalHost,
+            rulesReadable: true,
+            rules: rules,
+            parseError: nil
+        )
+    }
+}
+
 struct CheckDependencies {
     var detectEnvironment: (_ overrides: TestOverrides) -> ClashEnvironment
     var isTCPPortOpen: (_ host: String, _ port: Int, _ deadline: MonotonicDeadline?) -> Bool
     var readScutilProxy: () -> CommandOutput
     var readIfconfig: () -> CommandOutput
     var readSystemExtensionsList: () -> CommandOutput
+    var readLuLuAuditSnapshot: (_ includeRules: Bool) -> LuLuAuditSnapshot
     var curlViaProxy: (
         _ url: String,
         _ proxyPort: Int,
@@ -1568,6 +1627,9 @@ struct CheckDependencies {
             },
             readSystemExtensionsList: {
                 ShellHelper.runMetadata(executable: "/usr/bin/systemextensionsctl", arguments: ["list"], timeoutSeconds: 4)
+            },
+            readLuLuAuditSnapshot: { includeRules in
+                CheckEngine.readLiveLuLuAuditSnapshot(includeRules: includeRules)
             },
             curlViaProxy: { url, proxyPort, timeoutSeconds, allowHTTP, retries, token, gate, beforeLock, betweenRetry in
                 ShellHelper.curlViaProxy(

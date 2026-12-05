@@ -27,14 +27,14 @@
 | **Allow Apple Programs**（`allowApple`） | `True`（建议开启） | 避免 macOS 系统组件频繁弹窗干扰 |
 | **Allow Already Installed**（`allowInstalled`） | `True`（装后按下方清理 Claude 旧规则） | **关键**：首次安装开启后，LuLu 会给已安装的 `Claude.app` 生成宽泛允许规则，**必须手动删除或用下方精确规则覆盖** |
 | **Allow DNS Traffic**（`allowDNS`） | `True` | 允许系统 DNS（实际防 DNS 泄露由 Clash Verge `127.0.0.1:53` + `respect-rules: true` 保证） |
-| **Allow Localhost**（`allowLocalHost`） | **两种模式二选一**（见下表） | **决定 LuLu 是否区分 `17897` 与 `7897` 的核心开关** |
+| **Allow Localhost**（`allowLocalHost`） | **`False`（必须关闭！）** | **决定 LuLu 是否区分 `17897` 与 `7897` 的核心开关**；若开启，任何脱管或终端直开的 Claude 均可绕过 `17897` 直接偷走 `127.0.0.1:7897` |
 
-### 关于 `Allow Localhost` 的两种安全等级选择
+### 为什么必须关闭 `Allow Localhost`（`allowLocalHost = False`）？
 
-| 模式 | `allowLocalHost` | 安全效果 | 日常体验 |
+| 模式 | `allowLocalHost` | 安全效果 | 风险与体验 |
 | --- | :---: | --- | --- |
-| **模式 A：实用平衡（推荐大多数人）** | `True`（开启） | LuLu 负责**在内核层 100% 封死 Claude 的所有外网直连（`Block *:*`）**；回环口统一走 `17897` 由「Claude 安全启动」双端锁定 + 强制环境变量 + 门禁看门狗保障 | 本机开发服务、Clash 控制口、本地数据库零误拦 |
-| **模式 B：极端零信任（最严）** | `False`（关闭） | LuLu **连本地回环也逐端口管控**：Claude **只允许连 `127.0.0.1:17897`**，连 `127.0.0.1:7897`（Clash）都被内核拒绝！ | 需额外给 `Claude 安全启动.app` 放行 `127.0.0.1:7897` 和 `127.0.0.1:53`，且本机其他本地服务首次访问会弹一次放行窗 |
+| **严格模式（唯一推荐，启动器第 09 项默认强校验）** | **`False`（关闭）** | LuLu **在内核层连本地回环也逐端口管控**：Claude **只允许连 `127.0.0.1:17897`**，即使 `17897` 门禁已关闭、桌面端静默更新脱管或终端直敲 `claude`，尝试连接 `127.0.0.1:7897`（Clash）也会被内核直接拒绝！ | 只需先给 `Claude 安全启动.app`（`/Applications/Claude 安全启动.app` 或 `~/Applications/Claude 安全启动.app`）配一条 `Allow 127.0.0.1:*`（已有 `Allow *:*` 的 Chrome / Clash Verge / Apple 系统程序不受影响） |
+| **宽松模式（已废弃，存在绕过门禁漏洞）** | `True`（开启） | LuLu 对所有 `127.0.0.1:*` 无条件放行，导致 Claude 的 `Allow 127.0.0.1:17897 + Block *:*` **对 `127.0.0.1:7897` 完全失效** | **已知实战漏洞**：若 `~/.zshrc` 写了 `7897` 或 `ShipIt` 重启脱管，Claude 会在门禁关闭后继续静默联网！ |
 
 ---
 
@@ -57,7 +57,7 @@
 
 | # | 目标对象（Process / Directory / Signing Key） | 匹配方式 | 规则 1（放行门禁） | 规则 2（封死直连） | 目的与防线作用 |
 | :---: | --- | :---: | --- | --- | --- |
-| **1** | `/Applications/Claude.app/Contents/Frameworks/Squirrel.framework/Versions/A/Resources/ShipIt` | 代码签名 / 进程 | **无（严禁放行）** | **Block** `* : *` | **封死静默自动更新器**，防止后台自动更新覆盖 `/Applications/Claude.app` 导致 `chmod` 双端锁失效与直连拉包 |
+| **1** | `/Applications/Claude.app/Contents/Frameworks/Squirrel.framework/Versions/A/Resources/ShipIt` | 代码签名 / 进程 | **无（严禁放行）** | **Block** `* : *` | 封死更新器联网（注：因更新包可由主进程经 `17897` 下载，本规则须配合安全启动器的 **`ShipIt` `chmod -x` 权限锁 + 后台脱管查杀** 共同生效） |
 | **2** | `/Applications/Claude.app` | **目录级**（无版本号） | **Allow** `127.0.0.1 : 17897` | **Block** `* : *` | 一网打尽桌面端主进程、`Claude Helper`（Renderer/GPU/Plugin）以及 `Contents/Helpers/` 下全部独立辅助程序（如 `post-update-check`、`chrome-native-host`） |
 | **3** | `com.anthropic.claude-code`（选择任意一个 `claude` 二进制添加即可自动按代码签名建组） | **代码签名级**（跨版本永久生效） | **Allow** `127.0.0.1 : 17897` | **Block** `* : *` | **一条规则永久通杀**终端 CLI、桌面端内嵌 CLI 及 IDE 扩展（无论升级到 `2.1.124` 还是 `3.0.0`，不随目录版本号变化失效） |
 | **4** | `$HOME/.local/share/claude/versions` 与 `$HOME/Library/Application Support/Claude/claude-code` | **目录级**（无版本号，双保险） | **Allow** `127.0.0.1 : 17897` | **Block** `* : *` | 为无版本号的父目录再加一层目录级兜底，防止未来出现未签名或更换签名 ID 的辅助子进程偷跑 |
@@ -114,6 +114,6 @@
 2. **第三方脱管 MCP / 独立子进程**：不在上述规则覆盖范围内的外部工具（如独立安装的 `node` / `python` MCP 服务）不会命中 Claude 规则，其出站依赖系统代理 / Clash TUN 全局模式兜底。
 
 ### 快速验收步骤
-1. 在「Claude 安全启动」主界面确认 **第 09 项「LuLu 防火墙进程与扩展已激活」** 呈绿灯 `扩展 + 主程序在线`。
-2. 确认 LuLu `Rules` 列表中上述 **6 组共 11 条规则**均已启用（无灰色禁用态）且 `ShipIt` 为 `Block *:*`。
-3. 正常通过「Claude 安全启动」点击 **「安全打开」**，验证 Claude 桌面端与终端都能经 `127.0.0.1:17897` 流畅对话；同时观察 LuLu 日志/拦截计数，无任何外网直连放行记录。
+1. 在「Claude 安全启动」主界面确认 **第 09 项「LuLu 防火墙激活与 17897 严格规则」** 呈绿灯 `在线 · 严格回环拦截 · XX 条规则已验`（启动器已直接实读 `/Library/Objective-See/LuLu/preferences.plist` 与 `rules.plist`，自动校验 `disabled=false`、`passiveMode=false`、`allowLocalHost=false` 且无宽泛 `Allow` 残留）。
+2. 确认 LuLu `Rules` 列表中已给 `Claude 安全启动.app` 添加 `Allow 127.0.0.1:*`，且上述 **6 组共 11 条 Claude 规则**均处于启用态。
+3. 正常通过「Claude 安全启动」点击 **「安全打开」**，验证 Claude 桌面端与终端都能经 `127.0.0.1:17897` 流畅对话；门禁关闭时尝试在普通终端执行 `claude` 应被立即阻断。

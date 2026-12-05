@@ -180,8 +180,8 @@ enum CheckEngine {
 
         // 9. LuLu kernel firewall check (when enabled)
         if effectiveConfig.requireLuLu && items.count > 8 {
-            update(8) { $0.status = .running; $0.detail = "正在检测 LuLu 内核扩展与主程序状态..." }
-            let r9 = check9_LuLuFirewall(env: env, overrides: overrides, dependencies: dependencies)
+            update(8) { $0.status = .running; $0.detail = "正在实读 LuLu 内核扩展、偏好开关与出站规则表..." }
+            let r9 = check9_LuLuFirewall(env: env, config: effectiveConfig, overrides: overrides, dependencies: dependencies)
             update(8) { $0 = r9 }
             logResult(r9)
         }
@@ -243,6 +243,11 @@ enum CheckEngine {
             }
             if !env.luluAppRunning {
                 return (false, "检测到 LuLu 主程序已关闭，已触发异常终止（请重新打开 LuLu）")
+            }
+            let luluPrefs = dependencies.readLuLuAuditSnapshot(false)
+            let prefEval = evaluateLuLuPreferences(luluPrefs, config: config)
+            if !prefEval.ok {
+                return (false, "检测到 LuLu 配置异常：\(prefEval.reason)")
             }
         }
 
@@ -1148,13 +1153,283 @@ enum CheckEngine {
         return item
     }
 
+    // MARK: - LuLu Plist & Rules Pure-Swift Inspector
+
+    static let defaultLuLuPrefsPath = "/Library/Objective-See/LuLu/preferences.plist"
+    static let defaultLuLuRulesPath = "/Library/Objective-See/LuLu/rules.plist"
+
+    private static func keyedArchiverUIDIndex(_ value: Any) -> Int? {
+        guard !(value is [String: Any]),
+              !(value is [Any]),
+              !(value is String),
+              !(value is NSNumber),
+              !(value is Data),
+              !(value is Date) else {
+            return nil
+        }
+        let desc = String(describing: value)
+        guard desc.hasPrefix("<CFKeyedArchiverUID "),
+              let range = desc.range(of: "value = "),
+              let end = desc[range.upperBound...].firstIndex(of: "}") else {
+            return nil
+        }
+        return Int(desc[range.upperBound..<end].trimmingCharacters(in: .whitespaces))
+    }
+
+    private static func resolveKeyedArchiveObject(_ value: Any, objects: [Any], depth: Int = 0) -> Any {
+        guard depth < 24 else { return "" }
+        if let idx = keyedArchiverUIDIndex(value), idx >= 0, idx < objects.count {
+            return resolveKeyedArchiveObject(objects[idx], objects: objects, depth: depth + 1)
+        }
+        if let dict = value as? [String: Any] {
+            if let keys = dict["NS.keys"] as? [Any], let vals = dict["NS.objects"] as? [Any] {
+                var out: [String: Any] = [:]
+                out.reserveCapacity(keys.count)
+                for (k, v) in zip(keys, vals) {
+                    if let ks = resolveKeyedArchiveObject(k, objects: objects, depth: depth + 1) as? String {
+                        out[ks] = resolveKeyedArchiveObject(v, objects: objects, depth: depth + 1)
+                    }
+                }
+                return out
+            }
+            if let arr = dict["NS.objects"] as? [Any] {
+                return arr.map { resolveKeyedArchiveObject($0, objects: objects, depth: depth + 1) }
+            }
+            var out: [String: Any] = [:]
+            for (k, v) in dict where k != "$class" {
+                out[k] = resolveKeyedArchiveObject(v, objects: objects, depth: depth + 1)
+            }
+            return out
+        }
+        if let arr = value as? [Any] {
+            return arr.map { resolveKeyedArchiveObject($0, objects: objects, depth: depth + 1) }
+        }
+        return value
+    }
+
+    static func readLiveLuLuAuditSnapshot(
+        includeRules: Bool = true,
+        prefsPath: String = defaultLuLuPrefsPath,
+        rulesPath: String = defaultLuLuRulesPath
+    ) -> LuLuAuditSnapshot {
+        var snapshot = LuLuAuditSnapshot()
+
+        // 1) Read preferences.plist (~1KB, fast enough for 250ms watchdog)
+        do {
+            let prefsData = try Data(contentsOf: URL(fileURLWithPath: prefsPath))
+            if let dict = try PropertyListSerialization.propertyList(from: prefsData, options: [], format: nil) as? [String: Any] {
+                snapshot.prefsReadable = true
+                snapshot.disabled = (dict["disabled"] as? NSNumber)?.boolValue ?? (dict["disabled"] as? Bool)
+                snapshot.passiveMode = (dict["passiveMode"] as? NSNumber)?.boolValue ?? (dict["passiveMode"] as? Bool)
+                snapshot.allowLocalHost = (dict["allowLocalHost"] as? NSNumber)?.boolValue ?? (dict["allowLocalHost"] as? Bool)
+            } else {
+                snapshot.parseError = "LuLu preferences.plist 结构异常"
+            }
+        } catch {
+            snapshot.parseError = "读取 LuLu preferences.plist 失败：\(error.localizedDescription)"
+        }
+
+        guard includeRules else { return snapshot }
+
+        // 2) Read rules.plist (NSKeyedArchiver binary plist)
+        do {
+            let rulesData = try Data(contentsOf: URL(fileURLWithPath: rulesPath))
+            guard let raw = try PropertyListSerialization.propertyList(from: rulesData, options: [], format: nil) as? [String: Any],
+                  let objects = raw["$objects"] as? [Any],
+                  let top = raw["$top"] as? [String: Any],
+                  let rootRef = top["root"],
+                  let rootDict = resolveKeyedArchiveObject(rootRef, objects: objects) as? [String: Any] else {
+                snapshot.parseError = "LuLu rules.plist 结构异常，无法解析规则表"
+                return snapshot
+            }
+
+            var parsedRules: [LuLuRuleSummary] = []
+            for (groupKey, rawGroup) in rootDict {
+                guard let groupDict = rawGroup as? [String: Any],
+                      let rawRules = groupDict["rules"] as? [[String: Any]] else {
+                    continue
+                }
+                for r in rawRules {
+                    let action = (r["action"] as? NSNumber)?.intValue ?? -1
+                    let rawAddr = (r["endpointAddr"] as? String) ?? ""
+                    let rawPort = (r["endpointPort"] as? String) ?? ""
+                    let addr = (rawAddr == "$null") ? "" : rawAddr.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let port = (rawPort == "$null") ? "" : rawPort.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let rawPath = (r["path"] as? String) ?? ""
+                    let path = (rawPath == "$null") ? "" : rawPath
+                    let isDisabled = (r["isDisabled"] as? NSNumber)?.boolValue ?? (r["isDisabled"] as? Bool) ?? false
+                    parsedRules.append(LuLuRuleSummary(
+                        groupKey: groupKey,
+                        action: action,
+                        endpointAddr: addr,
+                        endpointPort: port,
+                        isDisabled: isDisabled,
+                        path: path
+                    ))
+                }
+            }
+            snapshot.rulesReadable = true
+            snapshot.rules = parsedRules
+        } catch {
+            snapshot.parseError = "读取 LuLu rules.plist 失败：\(error.localizedDescription)"
+        }
+
+        return snapshot
+    }
+
+    static func evaluateLuLuPreferences(
+        _ snapshot: LuLuAuditSnapshot,
+        config: GuardConfig
+    ) -> (ok: Bool, shortStatus: String, reason: String) {
+        guard snapshot.prefsReadable else {
+            return (false, "偏好不可读", snapshot.parseError ?? "无法读取 /Library/Objective-See/LuLu/preferences.plist（fail-closed）")
+        }
+        if snapshot.disabled != false {
+            return (false, "防火墙已禁用", "LuLu 防火墙总开关处于禁用状态（disabled=\(snapshot.disabled.map(String.init) ?? "nil")），请在菜单栏 LuLu 图标中点击 Enable")
+        }
+        if snapshot.passiveMode == true {
+            return (false, "被动模式告警", "LuLu 当前处于 Passive Mode（被动模式），不会拦截非法出站，请在 LuLu Settings 关闭 Passive Mode")
+        }
+        if config.requireLuLuStrictLocalhost && snapshot.allowLocalHost != false {
+            return (
+                false,
+                "Allow Localhost 未关",
+                "LuLu 仍开启 Allow Localhost（allowLocalHost=true），Claude 可直接绕过 17897 门禁偷走 127.0.0.1:7897！请先在 LuLu Rules 给 Claude 安全启动.app 放行 127.0.0.1:*，再到 LuLu Settings 取消勾选 Allow Localhost"
+            )
+        }
+        return (true, snapshot.allowLocalHost == false ? "严格回环已开启" : "偏好正常", "")
+    }
+
+    static func evaluateLuLuSnapshot(
+        _ snapshot: LuLuAuditSnapshot,
+        config: GuardConfig,
+        requireDesktopRules: Bool = true,
+        requireCLIRules: Bool = true
+    ) -> (ok: Bool, shortStatus: String, detail: String) {
+        let prefEval = evaluateLuLuPreferences(snapshot, config: config)
+        guard prefEval.ok else {
+            return (false, prefEval.shortStatus, prefEval.reason)
+        }
+
+        guard snapshot.rulesReadable else {
+            return (false, "规则表不可读", snapshot.parseError ?? "无法读取 /Library/Objective-See/LuLu/rules.plist（fail-closed）")
+        }
+
+        let activeRules = snapshot.rules.filter { !$0.isDisabled }
+
+        func isClaudeRelated(_ r: LuLuRuleSummary) -> Bool {
+            let gk = r.groupKey.lowercased()
+            let p = r.path.lowercased()
+            if gk.contains("claude-guard") || gk.contains("安全启动") || p.contains("claude 安全启动") || p.contains("claude-guard") {
+                return false
+            }
+            return gk.contains("com.anthropic.claude")
+                || gk.contains("shipit:")
+                || gk.contains("/applications/claude.app")
+                || gk.contains("/.local/share/claude/versions")
+                || gk.contains("/application support/claude/claude-code")
+                || p.hasPrefix("/applications/claude.app")
+                || p.contains("/.local/share/claude/versions")
+                || p.contains("/application support/claude/claude-code")
+                || p.contains("squirrel.framework/versions/a/resources/shipit")
+        }
+
+        func isExactGateAllow(_ r: LuLuRuleSummary) -> Bool {
+            r.action == 1 && r.endpointAddr == "127.0.0.1" && r.endpointPort == "\(LocalGateProxy.defaultPort)"
+        }
+
+        func isWildcardBlock(_ r: LuLuRuleSummary) -> Bool {
+            let anyAddr = r.endpointAddr == "*" || r.endpointAddr.isEmpty
+            let anyPort = r.endpointPort == "*" || r.endpointPort.isEmpty
+            return r.action == 0 && anyAddr && anyPort
+        }
+
+        let claudeRules = activeRules.filter(isClaudeRelated)
+
+        // 1) Forbid ANY active Allow rule on Claude/Anthropic/ShipIt that is not strictly 127.0.0.1:17897
+        if let strayAllow = claudeRules.first(where: { $0.action == 1 && !isExactGateAllow($0) }) {
+            let ep = "\(strayAllow.endpointAddr.isEmpty ? "*" : strayAllow.endpointAddr):\(strayAllow.endpointPort.isEmpty ? "*" : strayAllow.endpointPort)"
+            return (
+                false,
+                "残留宽泛放行规则",
+                "检测到 Claude 相关程序存在非 17897 放行规则：\(strayAllow.groupKey) -> Allow \(ep)，请在 LuLu Rules 中删除！"
+            )
+        }
+
+        // 2) ShipIt must NEVER have any Allow rule, and must have Block *:* when desktop is installed
+        let shipItRules = claudeRules.filter {
+            $0.groupKey.lowercased().hasPrefix("shipit:") || $0.path.lowercased().hasSuffix("/shipit")
+        }
+        if shipItRules.contains(where: { $0.action == 1 }) {
+            return (false, "ShipIt 被错误放行", "检测到 ShipIt 存在 Allow 规则，请删除并仅保留 Block *:*")
+        }
+
+        func hasGatePair(matching pred: (LuLuRuleSummary) -> Bool) -> Bool {
+            let group = claudeRules.filter(pred)
+            return group.contains(where: isExactGateAllow) && group.contains(where: isWildcardBlock)
+        }
+
+        var missing: [String] = []
+
+        if requireDesktopRules {
+            let desktopMainOK = hasGatePair {
+                let gk = $0.groupKey.lowercased()
+                let p = $0.path.lowercased()
+                let isHelper = gk.contains("helper") || p.contains("claude helper")
+                let isShipIt = gk.hasPrefix("shipit:") || p.hasSuffix("/shipit")
+                return !isHelper && !isShipIt && (gk.hasPrefix("com.anthropic.claudefordesktop:") || gk == "/applications/claude.app" || p == "/applications/claude.app" || p == "/applications/claude.app/contents/macos/claude")
+            }
+            if !desktopMainOK { missing.append("桌面端主进程(Claude.app)") }
+
+            let helperOK = hasGatePair {
+                let gk = $0.groupKey.lowercased()
+                let p = $0.path.lowercased()
+                return gk.hasPrefix("com.anthropic.claudefordesktop.helper:") || p.contains("claude helper")
+            }
+            if !helperOK { missing.append("桌面端 Helper") }
+
+            let shipItOK = shipItRules.contains(where: isWildcardBlock)
+            if !shipItOK { missing.append("ShipIt(Block *:*)") }
+        }
+
+        if requireCLIRules {
+            let cliSigOK = hasGatePair {
+                $0.groupKey.lowercased().hasPrefix("com.anthropic.claude-code:")
+            }
+            if !cliSigOK { missing.append("Claude Code 签名组(com.anthropic.claude-code)") }
+
+            let cliDirOK = hasGatePair {
+                $0.groupKey.lowercased().hasSuffix("/.local/share/claude/versions")
+                    || $0.path.lowercased().hasSuffix("/.local/share/claude/versions")
+            }
+            if !cliDirOK { missing.append("CLI 目录(~/.local/share/claude/versions)") }
+        }
+
+        if !missing.isEmpty {
+            return (
+                false,
+                "缺少 \(missing.count) 组规则",
+                "LuLu 缺少必要的 Claude 17897 门禁规则（Allow 127.0.0.1:17897 + Block *:*）：\(missing.joined(separator: "、"))。可运行 ./scripts/print-lulu-paths.sh 照抄配置"
+            )
+        }
+
+        let strictLabel = (snapshot.allowLocalHost == false) ? "严格回环拦截" : "回环未收紧"
+        return (
+            true,
+            "在线 · \(strictLabel) · \(claudeRules.count) 条规则已验",
+            "已实读 LuLu preferences.plist 与 rules.plist：防火墙已启用（disabled=false、passiveMode=false、allowLocalHost=\(snapshot.allowLocalHost == true ? "true" : "false")），Claude 全链路仅放行 127.0.0.1:\(LocalGateProxy.defaultPort) 且无宽泛 Allow 残留"
+        )
+    }
+
     private static func check9_LuLuFirewall(
         env: ClashEnvironment,
+        config: GuardConfig,
         overrides: TestOverrides,
         dependencies: CheckDependencies
     ) -> CheckItem {
         let start = Date()
-        var item = CheckItem(id: 9, title: "LuLu 防火墙进程与扩展已激活")
+        let title = config.requireLuLuStrictLocalhost ? "LuLu 防火墙激活与 17897 严格规则" : "LuLu 防火墙激活与出站规则"
+        var item = CheckItem(id: 9, title: title)
         item.actionLabel = "打开 LuLu"
         item.actionAppPath = "/Applications/LuLu.app"
 
@@ -1183,11 +1458,28 @@ enum CheckEngine {
         }
 
         if env.luluExtensionRunning && extActivated && env.luluAppRunning {
-            item.status = .passed
-            item.measuredValue = "扩展 + 主程序在线"
-            item.detail = "仅确认进程与扩展已激活（非 root 无法读取 LuLu 内部禁用状态与规则表，请自行确认未禁用且规则已生效）"
-            item.actionLabel = nil
-            item.actionAppPath = nil
+            let snapshot = dependencies.readLuLuAuditSnapshot(true)
+            let hasDesktop = ClaudeAppLock.exists()
+            let hasCLI = !ClaudeAppLock.cliBinaryPaths().isEmpty
+            let requireDesktop = hasDesktop || !hasCLI
+            let requireCLI = hasCLI || !hasDesktop
+            let eval = evaluateLuLuSnapshot(
+                snapshot,
+                config: config,
+                requireDesktopRules: requireDesktop,
+                requireCLIRules: requireCLI
+            )
+            if eval.ok {
+                item.status = .passed
+                item.measuredValue = eval.shortStatus
+                item.detail = eval.detail
+                item.actionLabel = nil
+                item.actionAppPath = nil
+            } else {
+                item.status = .failed
+                item.measuredValue = eval.shortStatus
+                item.detail = eval.detail
+            }
         } else if env.luluExtensionRunning && extActivated && !env.luluAppRunning {
             item.status = .failed
             item.measuredValue = "主程序已关闭 · 扩展仍在"

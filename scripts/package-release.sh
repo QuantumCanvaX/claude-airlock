@@ -46,9 +46,12 @@ Claude Airlock（Claude 安全启动）v${VERSION} — ${arch_label}
    ② 打开「Claude 安全启动」，点击顶部「立即配置」（或按 ⌘, 打开设置）。
    ③ 在「出口与声誉校验」点击「读取当前代理出口」自动填入出口 IP 与国家代码。
    ④ 在「订阅白名单」勾选允许使用的一个或多个 Clash 订阅，点击「保存并重新检测」。
-   ⑤ 9 项全绿后点击「安全打开」即可受守护启动 Claude 桌面端或 Claude Code 终端。
+   ⑤ 若已安装 LuLu 防火墙：先在 LuLu Rules 给「Claude 安全启动.app」放行 127.0.0.1:*，
+      再在 LuLu 设置中取消勾选「允许 localhost 流量 (Allow Localhost)」，彻底锁死 17897 门禁。
+   ⑥ 如需启用桌面端 + ShipIt 权限锁，请在「系统设置 → 隐私与安全性 → App 管理」勾选「Claude 安全启动」。
+   ⑦ 9 项全绿后点击「安全打开」即可受守护启动 Claude 桌面端或 Claude Code 终端。
 
-更多文档、防 DNS 泄露脚本与 LuLu 防火墙配置见项目主页：
+更多文档、Shell 护栏脚本（install-shell-guard.sh）、防 DNS 泄露脚本与 LuLu 规则见项目主页：
 https://github.com/QuantumCanvaX/claude-airlock
 EOF
 }
@@ -77,6 +80,10 @@ build_and_package_arch() {
 
   if [[ "$arch" == "$HOST_ARCH" ]]; then
     echo "==> Running full isolated self-test suite natively ($arch)..."
+    if [[ -r "/Library/Objective-See/LuLu/preferences.plist" ]] && \
+       plutil -extract allowLocalHost raw "/Library/Objective-See/LuLu/preferences.plist" 2>/dev/null | grep -qi "^false$"; then
+      echo "    ℹ️  LuLu allowLocalHost=false detected: if a LuLu alert pops up for $app_bundle connecting to 127.0.0.1, click Allow and re-run if T3 timed out waiting."
+    fi
     "$bin_path" --self-test
     "$bin_path" --test-fast-watchdog
     "$bin_path" --test-gate-cutoff
