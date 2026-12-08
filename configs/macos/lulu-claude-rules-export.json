@@ -1,0 +1,287 @@
+{
+  "schema": "claude-airlock-lulu-export/v1",
+  "exportedAt": "2026-12-08",
+  "source": {
+    "platform": "macOS",
+    "firewall": "Objective-See LuLu 4.5+",
+    "sanitized": true,
+    "notes": [
+      "已脱敏：本机用户名替换为 <HOME>，仅导出 Claude / Claude护盾 / Clash 相关规则，已剔除本机其他无关应用与历史旧名残留规则。",
+      "用途：供 Windows 同事配置 Fort Firewall（或其他 WFP 防火墙）1:1 对照参考；不可直接作为 Fort Firewall 配置文件导入。"
+    ]
+  },
+  "globalPreferences": {
+    "disabled": false,
+    "passiveMode": false,
+    "blockMode": false,
+    "allowLocalHost": false,
+    "allowApple": true,
+    "allowDNS": true,
+    "allowInstalled": true,
+    "allowSimulatorApps": false,
+    "keySettingNote": "allowLocalHost=false 是核心：强制内核连 127.0.0.1 回环也按端口管控，防止 Claude 绕过 17897 门禁直连 Clash 7897。在 Fort Firewall 中对应开启本地/回环地址过滤（Options -> IP Addresses -> Filter Local Network / Filter Local Addresses）。"
+  },
+  "ports": {
+    "airlockGate": "127.0.0.1:17897",
+    "clashProxy": "127.0.0.1:7897",
+    "clashDns": "127.0.0.1:53"
+  },
+  "ruleGroups": [
+    {
+      "groupId": "G0-guardian",
+      "category": "prerequisite-allow",
+      "description": "Claude护盾主程序（关闭 Allow Localhost 前必配）",
+      "luluMatchType": "path+signing",
+      "luluGroupKey": "<HOME>/Applications/Claude护盾.app",
+      "signingIdentifier": "local.claude-guard.app",
+      "rules": [
+        {
+          "action": "ALLOW",
+          "remoteAddress": "127.0.0.1",
+          "remotePort": "*",
+          "enabled": true,
+          "note": "最小权限推荐值（仅放行本地回环 7897/53/控制器端口）；源机实测当前为 *:*，Windows 侧建议收紧为仅 127.0.0.1:*"
+        }
+      ],
+      "windowsEquivalent": {
+        "paths": [
+          "<Claude护盾安装目录>\\ClaudeAirlock.exe"
+        ],
+        "recommendedPolicy": "Allow TCP/UDP 127.0.0.1:*（及 [::1]:*，如需要）"
+      }
+    },
+    {
+      "groupId": "G0-proxy-gui",
+      "category": "prerequisite-allow",
+      "description": "Clash 代理客户端界面",
+      "luluMatchType": "signing",
+      "luluGroupKey": "io.github.clash-verge-rev.clash-verge-rev:Developer ID Application: won fen (JPH3Z7PPBB)",
+      "paths": [
+        "/Applications/Clash Verge.app"
+      ],
+      "rules": [
+        {
+          "action": "ALLOW",
+          "remoteAddress": "*",
+          "remotePort": "*",
+          "enabled": true
+        }
+      ],
+      "windowsEquivalent": {
+        "paths": [
+          "C:\\Program Files\\Clash Verge\\clash-verge.exe"
+        ],
+        "recommendedPolicy": "Allow *:*（若使用 Mihomo Party / FlClash 等请替换为对应主程序）"
+      }
+    },
+    {
+      "groupId": "G0-proxy-core",
+      "category": "prerequisite-allow",
+      "description": "Clash / Mihomo 代理核心",
+      "luluMatchType": "signing",
+      "luluGroupKey": "verge-mihomo:Developer ID Application: won fen (JPH3Z7PPBB)",
+      "paths": [
+        "/Library/Application Support/clash-verge-service/cores/verge-mihomo",
+        "/Applications/Clash Verge.app/Contents/MacOS/verge-mihomo"
+      ],
+      "rules": [
+        {
+          "action": "ALLOW",
+          "remoteAddress": "*",
+          "remotePort": "*",
+          "enabled": true
+        }
+      ],
+      "windowsEquivalent": {
+        "paths": [
+          "C:\\Program Files\\Clash Verge\\verge-mihomo.exe",
+          "C:\\Program Files\\Clash Verge\\verge-mihomo-alpha.exe",
+          "C:\\Program Files\\Clash Verge\\resources\\clash-verge-service.exe"
+        ],
+        "recommendedPolicy": "Allow *:*（含系统服务模式下的核心进程）"
+      }
+    },
+    {
+      "groupId": "G1-claude-desktop",
+      "category": "claude-strict-gate",
+      "description": "Claude 桌面端主进程（仅允许走 17897 门禁）",
+      "luluMatchType": "signing",
+      "luluGroupKey": "com.anthropic.claudefordesktop:Developer ID Application: Anthropic PBC (Q6L2SF6YDW)",
+      "paths": [
+        "/Applications/Claude.app",
+        "/Applications/Claude.app/Contents/MacOS/Claude"
+      ],
+      "rules": [
+        {
+          "action": "ALLOW",
+          "remoteAddress": "127.0.0.1",
+          "remotePort": "17897",
+          "enabled": true
+        },
+        {
+          "action": "BLOCK",
+          "remoteAddress": "*",
+          "remotePort": "*",
+          "enabled": true
+        }
+      ],
+      "windowsEquivalent": {
+        "paths": [
+          "C:\\Users\\*\\AppData\\Local\\AnthropicClaude\\Claude.exe",
+          "C:\\Users\\*\\AppData\\Local\\AnthropicClaude\\app-*\\Claude.exe",
+          "C:\\Users\\*\\AppData\\Local\\Programs\\Claude\\Claude.exe"
+        ],
+        "recommendedPolicy": "仅 Allow TCP 127.0.0.1:17897 (out)，其余全部 Block（含 127.0.0.1:7897 与 [::1]:*）"
+      }
+    },
+    {
+      "groupId": "G2-claude-helper",
+      "category": "claude-strict-gate",
+      "description": "Claude 桌面端 Electron Helper（Renderer/GPU/Plugin/Network）",
+      "luluMatchType": "signing",
+      "luluGroupKey": "com.anthropic.claudefordesktop.helper:Developer ID Application: Anthropic PBC (Q6L2SF6YDW)",
+      "paths": [
+        "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app",
+        "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper"
+      ],
+      "rules": [
+        {
+          "action": "ALLOW",
+          "remoteAddress": "127.0.0.1",
+          "remotePort": "17897",
+          "enabled": true
+        },
+        {
+          "action": "BLOCK",
+          "remoteAddress": "*",
+          "remotePort": "*",
+          "enabled": true
+        }
+      ],
+      "windowsEquivalent": {
+        "paths": [
+          "C:\\Users\\*\\AppData\\Local\\AnthropicClaude\\app-*\\*.exe"
+        ],
+        "recommendedPolicy": "Windows 版 Electron 子进程通常复用 Claude.exe；用通配符 app-*\\*.exe 可兜底同目录辅助 exe，仅 Allow TCP 127.0.0.1:17897，其余 Block"
+      }
+    },
+    {
+      "groupId": "G3-claude-updater",
+      "category": "claude-block-only",
+      "description": "静默自动更新器（只封不放！）",
+      "luluMatchType": "signing",
+      "luluGroupKey": "ShipIt:Developer ID Application: Anthropic PBC (Q6L2SF6YDW)",
+      "paths": [
+        "/Applications/Claude.app/Contents/Frameworks/Squirrel.framework/Versions/A/Resources/ShipIt"
+      ],
+      "rules": [
+        {
+          "action": "BLOCK",
+          "remoteAddress": "*",
+          "remotePort": "*",
+          "enabled": true
+        }
+      ],
+      "windowsEquivalent": {
+        "paths": [
+          "C:\\Users\\*\\AppData\\Local\\AnthropicClaude\\Update.exe",
+          "C:\\Users\\*\\AppData\\Local\\AnthropicClaude\\app-*\\Squirrel.exe"
+        ],
+        "recommendedPolicy": "纯 Block *:*（无任何放行规则）"
+      }
+    },
+    {
+      "groupId": "G4-claude-code-signing",
+      "category": "claude-strict-gate",
+      "description": "Claude Code 原生 CLI（macOS 上按签名跨版本通杀终端/桌面内嵌/IDE 扩展）",
+      "luluMatchType": "signing",
+      "luluGroupKey": "com.anthropic.claude-code:Developer ID Application: Anthropic PBC (Q6L2SF6YDW)",
+      "paths": [
+        "<HOME>/.local/share/claude/versions/<version>"
+      ],
+      "rules": [
+        {
+          "action": "ALLOW",
+          "remoteAddress": "127.0.0.1",
+          "remotePort": "17897",
+          "enabled": true
+        },
+        {
+          "action": "BLOCK",
+          "remoteAddress": "*",
+          "remotePort": "*",
+          "enabled": true
+        }
+      ],
+      "windowsEquivalent": {
+        "paths": [
+          "C:\\Users\\*\\.local\\bin\\claude.exe",
+          "C:\\Users\\*\\.antigravity\\extensions\\anthropic.claude-code-*\\resources\\native-binary\\claude.exe",
+          "C:\\Users\\*\\.vscode\\extensions\\anthropic.claude-code-*\\resources\\native-binary\\claude.exe",
+          "C:\\Users\\*\\.cursor\\extensions\\anthropic.claude-code-*\\resources\\native-binary\\claude.exe"
+        ],
+        "recommendedPolicy": "Windows WFP 不按 macOS Team ID 自动通杀，需在 Fort Firewall 用通配符覆盖全部 CLI 与 IDE 扩展内置 claude.exe；仅 Allow TCP 127.0.0.1:17897，其余 Block"
+      }
+    },
+    {
+      "groupId": "G5-claude-cli-dir",
+      "category": "claude-strict-gate",
+      "description": "终端 CLI 版本目录兜底规则",
+      "luluMatchType": "directory",
+      "luluGroupKey": "<HOME>/.local/share/claude/versions",
+      "paths": [
+        "<HOME>/.local/share/claude/versions"
+      ],
+      "rules": [
+        {
+          "action": "ALLOW",
+          "remoteAddress": "127.0.0.1",
+          "remotePort": "17897",
+          "enabled": true
+        },
+        {
+          "action": "BLOCK",
+          "remoteAddress": "*",
+          "remotePort": "*",
+          "enabled": true
+        }
+      ],
+      "windowsEquivalent": {
+        "paths": [
+          "C:\\Users\\*\\.local\\share\\claude\\versions\\**\\*.exe"
+        ],
+        "recommendedPolicy": "仅 Allow TCP 127.0.0.1:17897，其余 Block（也覆盖 AppData\\Local\\claude\\claude.exe 如存在）"
+      }
+    },
+    {
+      "groupId": "G6-claude-desktop-cli-dir",
+      "category": "claude-strict-gate",
+      "description": "桌面端内嵌 Claude Code 目录兜底规则",
+      "luluMatchType": "directory",
+      "luluGroupKey": "<HOME>/Library/Application Support/Claude/claude-code",
+      "paths": [
+        "<HOME>/Library/Application Support/Claude/claude-code"
+      ],
+      "rules": [
+        {
+          "action": "ALLOW",
+          "remoteAddress": "127.0.0.1",
+          "remotePort": "17897",
+          "enabled": true
+        },
+        {
+          "action": "BLOCK",
+          "remoteAddress": "*",
+          "remotePort": "*",
+          "enabled": true
+        }
+      ],
+      "windowsEquivalent": {
+        "paths": [
+          "C:\\Users\\*\\AppData\\Roaming\\Claude\\claude-code\\**\\claude.exe"
+        ],
+        "recommendedPolicy": "仅 Allow TCP 127.0.0.1:17897，其余 Block"
+      }
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "expectedIP": "198.51.100.42",
+  "expectedCountry": "JP",
+  "minScore": 85,
+  "maxLatencyMs": 6000,
+  "expectedProfileUID": "REPLACE_WITH_CLASH_PROFILE_UID",
+  "expectedProfileName": "My-Trusted-Sub-Primary",
+  "expectedProfileHost": "sub.example.com",
+  "expectedProfileURL": "https://sub.example.com/subscribe?token=REPLACE_ME",
+  "allowedProfiles": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "uid": "REPLACE_WITH_CLASH_PROFILE_UID",
+      "name": "My-Trusted-Sub-Primary",
+      "host": "sub.example.com",
+      "url": "https://sub.example.com/subscribe?token=REPLACE_ME"
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "uid": "REPLACE_WITH_BACKUP_PROFILE_UID",
+      "name": "My-Trusted-Sub-Backup",
+      "host": "backup.example.com",
+      "url": "https://backup.example.com/subscribe?token=REPLACE_ME"
+    }
+  ],
+  "launchTarget": "desktop",
+  "terminalChoice": "auto",
+  "cliWorkingDirectory": "C:\\Users\\YOUR_USERNAME",
+  "requireGlobalMode": true,
+  "requireFirewall": false,
+  "enableDirectIPv6Probe": false,
+  "themeMode": "light"
+}

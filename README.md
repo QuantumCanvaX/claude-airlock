@@ -217,7 +217,10 @@ sudo networksetup -setv6LinkLocal "iPhone USB"
 | **[scripts/print-lulu-paths.sh](scripts/print-lulu-paths.sh)** | 只读探测本机用户名、`Claude护盾.app` 安装路径与 Claude/CLI 版本，一键打印 `[组 0]` + 6 组 11 条 LuLu 严格规则 |
 | **[scripts/install-shell-guard.sh](scripts/install-shell-guard.sh)** | 幂等给 `~/.zshrc` 注入 `claude()` 防裸连 7897 拦截护栏（支持 `--dry-run` / `--uninstall`，不影响其他 CLI 工具代理） |
 | **[scripts/clash-dns-override.js](scripts/clash-dns-override.js)** | Clash Verge Rev 防 DNS 泄露全局扩展脚本模板 |
-| **[docs/LULU-RULES.md](docs/LULU-RULES.md)** | **LuLu 4.5+ 内核防火墙完整配置手册**（6 组 11 条逐条照抄表 + 跨版本代码签名通杀说明） |
+| **[configs/](configs/README.md)** | **跨平台脱敏配置包**：macOS / Windows `config.example.json`、LuLu 脱敏 JSON 导出、Windows 诊断/防火墙脚本与 Clash 进阶单组脚本 |
+| **[docs/LULU-RULES.md](docs/LULU-RULES.md)** | **macOS LuLu 4.5+ 内核防火墙完整配置手册**（6 组 11 条逐条照抄表 + 跨版本代码签名通杀说明） |
+| **[docs/FORT-FIREWALL-RULES.md](docs/FORT-FIREWALL-RULES.md)** | **Windows Fort Firewall 零直连与严格回环配置指南**（macOS LuLu 1:1 对照 + 3 步验收 + AI 配置提示词） |
+| **[docs/WINDOWS-FIREWALL-RULES.md](docs/WINDOWS-FIREWALL-RULES.md)** | **Windows Defender 防火墙（WFP）外网零直连规格**（含本地回环限制说明与 PowerShell 脚本用法） |
 | **[Claude-Airlock-Complete-Guide.md](Claude-Airlock-Complete-Guide.md)** | **单文件全栈总指南**（整合架构、原创 Logo Prompt、Design Tokens、防裁切尺寸表、Clash DNS 脚本、LuLu 规则与**一键发给 AI 从零复刻软件的完整提示词**） |
 | **[scripts/gen_icon.swift](scripts/gen_icon.swift)** | Apple HIG 原生连续曲率 Squircle `.icns` & `AppIconMark.png` 一键生成脚本 |
 
@@ -244,9 +247,16 @@ sudo networksetup -setv6LinkLocal "iPhone USB"
 │   ├── ContentView.swift                   # Aura Bento 亮/暗双主题、首次引导与多订阅设置面板
 │   └── ClaudeGuardApp.swift                # 应用入口与 T2~T6 全量 CLI 隔离测试套件
 ├── Resources/                              # 原创液态玻璃光盾 AppIcon.icns & AppIconMark.png
-├── scripts/                                # LuLu 路径生成脚本、Clash DNS 覆写脚本与图标脚本
+├── scripts/                                # LuLu 路径生成脚本、Shell 护栏、Clash DNS 覆写脚本与图标脚本
+├── configs/                                # 100% 脱敏跨平台配置包（macOS / Windows / Clash）
+│   ├── README.md                           # 跨平台配置总索引与使用说明
+│   ├── macos/                              # config.example.json & lulu-claude-rules-export.json
+│   ├── windows/                            # config.example.json、路径诊断与 Defender 防火墙脚本
+│   └── clash/                              # 进阶版单一「节点选择」+ 防 DNS 泄露全局扩展脚本
 └── docs/
-    ├── LULU-RULES.md                       # LuLu 6 组 11 条内核级防火墙规则照抄手册
+    ├── LULU-RULES.md                       # macOS LuLu 6 组 11 条内核级防火墙规则照抄手册
+    ├── FORT-FIREWALL-RULES.md              # Windows Fort Firewall 1:1 对照配置指南（含 AI 提示词）
+    ├── WINDOWS-FIREWALL-RULES.md           # Windows Defender (WFP) 外网零直连配置规格
     └── screenshots/                        # 100% 脱敏 2x Retina 展示截图
 ```
 
