@@ -144,7 +144,7 @@ struct ClaudeGuardMain {
                 defer: false
             )
             window.minSize = NSSize(width: 840, height: 604)
-            window.title = "Claude 安全启动"
+            window.title = "Claude护盾"
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
             window.isMovableByWindowBackground = true
@@ -1686,7 +1686,7 @@ struct ClaudeGuardMain {
 
             let home = "/Users/tester"
             let sampleTable: [ProcessGuard.ProcessTableEntry] = [
-                .init(pid: 100, ppid: 1, args: "/Users/tester/Applications/Claude 安全启动.app/Contents/MacOS/claude-guard"),
+                .init(pid: 100, ppid: 1, args: "/Users/tester/Applications/Claude护盾.app/Contents/MacOS/claude-guard"),
                 .init(pid: 200, ppid: 1, args: "/Applications/Claude.app/Contents/MacOS/Claude"),
                 .init(pid: 201, ppid: 200, args: "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper --type=renderer"),
                 .init(pid: 202, ppid: 1, args: "/Applications/Claude.app/Contents/Frameworks/Squirrel.framework/Versions/A/Resources/ShipIt /tmp/update"),

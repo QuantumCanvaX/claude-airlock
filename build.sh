@@ -48,7 +48,7 @@ case "$ARCH" in
     ;;
 esac
 
-APP_NAME="Claude 安全启动.app"
+APP_NAME="Claude护盾.app"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME"
 BIN_NAME="claude-guard"
 SDK_PATH="$(xcrun --show-sdk-path)"
@@ -94,7 +94,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <key>CFBundleDevelopmentRegion</key>
     <string>zh_CN</string>
     <key>CFBundleDisplayName</key>
-    <string>Claude 安全启动</string>
+    <string>Claude护盾</string>
     <key>CFBundleExecutable</key>
     <string>claude-guard</string>
     <key>CFBundleIconFile</key>
@@ -104,7 +104,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Claude 安全启动</string>
+    <string>Claude护盾</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

@@ -880,7 +880,7 @@ struct ContentView: View {
                             )
                     }
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Claude 安全启动")
+                        Text("Claude护盾")
                             .font(.system(size: 16, weight: .bold, design: .rounded))
                             .foregroundColor(theme.primaryText)
                         HStack(spacing: 5) {

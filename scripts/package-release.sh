@@ -12,7 +12,7 @@ fi
 VERSION="${1:-$DEFAULT_VERSION}"
 DIST_DIR="$PROJECT_DIR/dist/$VERSION"
 STAGING_ROOT="$PROJECT_DIR/build/release-staging-$VERSION"
-APP_NAME="Claude 安全启动.app"
+APP_NAME="Claude护盾.app"
 
 rm -rf "$DIST_DIR" "$STAGING_ROOT"
 mkdir -p "$DIST_DIR" "$STAGING_ROOT"
@@ -29,26 +29,26 @@ write_dmg_readme() {
   local out_file="$1"
   local arch_label="$2"
   cat > "$out_file" <<EOF
-Claude Airlock（Claude 安全启动）v${VERSION} — ${arch_label}
+Claude Airlock（Claude护盾）v${VERSION} — ${arch_label}
 ====================================================================
 
 1. 安装步骤
-   将「Claude 安全启动.app」拖拽到「Applications」文件夹即可完成安装。
+   将「Claude护盾.app」拖拽到「Applications」文件夹即可完成安装。
 
 2. 首次打开若 macOS 提示“无法验证开发者”或“已损坏”
    本项目为纯开源免费工具，使用本机 ad-hoc 签名（未接入付费 Apple 开发者公证）。
    打开系统「终端」，执行以下一行命令移除浏览器下载隔离属性即可正常打开：
 
-     xattr -cr "/Applications/Claude 安全启动.app"
+     xattr -cr "/Applications/Claude护盾.app"
 
 3. 30 秒快速配置
    ① 请先启动 Clash Verge Rev 或 Mihomo Party，切换至 Global 全局模式并选好固定落地节点。
-   ② 打开「Claude 安全启动」，点击顶部「立即配置」（或按 ⌘, 打开设置）。
+   ② 打开「Claude护盾」，点击顶部「立即配置」（或按 ⌘, 打开设置）。
    ③ 在「出口与声誉校验」点击「读取当前代理出口」自动填入出口 IP 与国家代码。
    ④ 在「订阅白名单」勾选允许使用的一个或多个 Clash 订阅，点击「保存并重新检测」。
-   ⑤ 若已安装 LuLu 防火墙：先在 LuLu Rules 给「Claude 安全启动.app」放行 127.0.0.1:*，
+   ⑤ 若已安装 LuLu 防火墙：先在 LuLu Rules 给「Claude护盾.app」放行 127.0.0.1:*，
       再在 LuLu 设置中取消勾选「允许 localhost 流量 (Allow Localhost)」，彻底锁死 17897 门禁。
-   ⑥ 如需启用桌面端 + ShipIt 权限锁，请在「系统设置 → 隐私与安全性 → App 管理」勾选「Claude 安全启动」。
+   ⑥ 如需启用桌面端 + ShipIt 权限锁，请在「系统设置 → 隐私与安全性 → App 管理」勾选「Claude护盾」。
    ⑦ 9 项全绿后点击「安全打开」即可受守护启动 Claude 桌面端或 Claude Code 终端。
 
 更多文档、Shell 护栏脚本（install-shell-guard.sh）、防 DNS 泄露脚本与 LuLu 规则见项目主页：

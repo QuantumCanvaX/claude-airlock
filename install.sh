@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
-APP_NAME="Claude 安全启动.app"
+APP_NAME="Claude护盾.app"
 BUILD_APP="$PROJECT_DIR/build/$APP_NAME"
 INSTALL_DIR="$HOME/Applications"
 TARGET_APP="$INSTALL_DIR/$APP_NAME"
@@ -72,7 +72,7 @@ if [[ "$RUN_TESTS" -eq 1 ]]; then
   if [[ -r "/Library/Objective-See/LuLu/preferences.plist" ]] && \
      plutil -extract allowLocalHost raw "/Library/Objective-See/LuLu/preferences.plist" 2>/dev/null | grep -qi "^false$"; then
     echo "    ℹ️  Detected LuLu strict localhost mode (allowLocalHost=false)."
-    echo "       If LuLu prompts for './build/Claude 安全启动.app' connecting to 127.0.0.1 during loopback tests, click Allow (or re-run with --skip-tests after allowing)."
+    echo "       If LuLu prompts for './build/Claude护盾.app' connecting to 127.0.0.1 during loopback tests, click Allow (or re-run with --skip-tests after allowing)."
   fi
   "$BIN_PATH" --self-test
   "$BIN_PATH" --test-fast-watchdog
@@ -90,11 +90,11 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
 fi
 
 echo "==> [4/4] Installing to $TARGET_APP..."
-if pgrep -f "Claude 安全启动.app/Contents/MacOS/claude-guard" >/dev/null 2>&1; then
+if pgrep -f "(Claude护盾|Claude 安全启动)\.app/Contents/MacOS/claude-guard" >/dev/null 2>&1; then
   echo ""
-  echo "⚠️  Detected a running instance of Claude 安全启动.app."
+  echo "⚠️  Detected a running instance of Claude护盾.app (or legacy Claude 安全启动.app)."
   echo "   To avoid interrupting active guarded Claude sessions, please close"
-  echo "   your guarded Claude windows and quit Claude 安全启动.app first, then re-run:"
+  echo "   your guarded Claude windows and quit the running app first, then re-run:"
   echo "     ./install.sh --skip-tests"
   echo ""
   echo "   (Your compiled app is already ready at: $BUILD_APP)"
@@ -124,6 +124,6 @@ echo "       ./scripts/install-shell-guard.sh"
 echo ""
 
 if [[ "$OPEN_AFTER" -eq 1 ]]; then
-  echo "==> Launching Claude 安全启动.app..."
+  echo "==> Launching Claude护盾.app..."
   open -a "$TARGET_APP"
 fi

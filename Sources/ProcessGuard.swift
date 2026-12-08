@@ -57,7 +57,7 @@ enum ClaudeAppLock {
             case .notFound:
                 return "未找到 /Applications/Claude.app/Contents/MacOS/Claude 或终端 claude 可执行文件"
             case .permissionDenied:
-                return "需要系统「App 管理」权限才能锁定/解锁原版 Claude.app（系统设置 → 隐私与安全性 → App 管理 → 勾选「Claude 安全启动」）"
+                return "需要系统「App 管理」权限才能锁定/解锁原版 Claude.app（系统设置 → 隐私与安全性 → App 管理 → 勾选「Claude护盾」）"
             case .posix(let code):
                 return "修改 Claude 执行权限失败（errno \(code): \(String(cString: strerror(code)))）"
             }
@@ -1927,7 +1927,7 @@ final class ProcessGuard {
         guard !sandboxMode else { return }
         let masked = IPMasker.maskPublicIPs(reason)
         let content = UNMutableNotificationContent()
-        content.title = "Claude 安全启动 · 异常中断"
+        content.title = "Claude护盾 · 异常中断"
         content.body = "\(masked)（已断开门禁并终止受保护会话）"
         content.sound = .default
         let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
@@ -1938,7 +1938,7 @@ final class ProcessGuard {
             .replacingOccurrences(of: "\"", with: "\\\"")
         _ = ShellHelper.run(
             executable: "/usr/bin/osascript",
-            arguments: ["-e", "display notification \"\(escaped)（已终止受保护会话）\" with title \"Claude 安全启动 · 异常警报\" sound name \"Basso\""],
+            arguments: ["-e", "display notification \"\(escaped)（已终止受保护会话）\" with title \"Claude护盾 · 异常警报\" sound name \"Basso\""],
             timeoutSeconds: 3
         )
     }
@@ -2229,7 +2229,7 @@ final class ProcessGuard {
 
             let kinds = Array(Set(rogues.map(\.kind))).sorted().joined(separator: "、")
             let pidList = rogues.map { String($0.pid) }.joined(separator: ", ")
-            let msg = "检测到未受 17897 门禁保护的\(kinds)（PID \(pidList)），已立即查杀并补锁！请仅通过「Claude 安全启动」打开"
+            let msg = "检测到未受 17897 门禁保护的\(kinds)（PID \(pidList)），已立即查杀并补锁！请仅通过「Claude护盾」打开"
             GuardLogger.shared.error("[\(trigger)] \(msg)")
             self.sendAlertNotification(reason: msg)
             let nowLocked = ClaudeAppLock.isLocked()

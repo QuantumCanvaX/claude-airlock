@@ -36,21 +36,21 @@ echo " LuLu 4.5+ 防火墙 — 本机 6 组 11 条规则精确路径（只读生
 echo "================================================================================"
 echo ""
 echo "操作步骤："
-echo "  1. 先给本安全启动器添加下方 [组 0] 放行规则（否则关闭 Allow Localhost 后启动器访问 7897 会弹窗）"
+echo "  1. 先给「Claude护盾」添加下方 [组 0] 放行规则（否则关闭 Allow Localhost 后 Claude护盾访问 7897 会弹窗）"
 echo "  2. 打开菜单栏 LuLu -> Settings/Preferences，取消勾选 Allow Localhost（设为 False，真锁死 17897！）"
 echo "  3. 打开菜单栏 LuLu -> Rules...，搜索 claude，删除自动生成的宽泛 Allow *:* 规则"
 echo "  4. 点击左下角 + (Add Rule)，粘贴下方 Program path（或点 Browse 后按 ⌘⇧G 粘贴）"
 echo "  5. 对每组分别添加 Allow 127.0.0.1:17897 与 Block *:*（ShipIt 仅添加 Block *:*）"
 echo ""
 
-GUARD_APP_USER="$HOME_DIR/Applications/Claude 安全启动.app"
-GUARD_APP_SYS="/Applications/Claude 安全启动.app"
+GUARD_APP_USER="$HOME_DIR/Applications/Claude护盾.app"
+GUARD_APP_SYS="/Applications/Claude护盾.app"
 if [[ -e "$GUARD_APP_SYS" && ! -e "$GUARD_APP_USER" ]]; then
   GUARD_APP="$GUARD_APP_SYS"
 else
   GUARD_APP="$GUARD_APP_USER"
 fi
-echo "[组 0] Claude 安全启动（关闭 Allow Localhost 前必配！）— $(status_tag "$GUARD_APP")"
+echo "[组 0] Claude护盾（关闭 Allow Localhost 前必配！）— $(status_tag "$GUARD_APP")"
 echo "  Program path : $GUARD_APP"
 echo "  Rule 0       : Allow  127.0.0.1 : *"
 echo "                 （或拆成两条：Allow 127.0.0.1:7897 与 Allow 127.0.0.1:53）"

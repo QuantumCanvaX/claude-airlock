@@ -1,6 +1,6 @@
-# Claude Airlock（Claude 安全启动 v2.4）— 单文件全栈复刻、设计规范、LuLu 规则与开源总指南
+# Claude Airlock（Claude护盾 v2.4）— 单文件全栈复刻、设计规范、LuLu 规则与开源总指南
 
-> **一文通吃**：本文件整合了 **「Claude 安全启动（AEGIS GATE）」** 的全部设计、实现、部署与验收规格——包括 **四层零偷跑防护架构、原创液态玻璃 Logo 工艺、Aura Bento 亮/暗双主题前端规格、9 重 Fail-Closed 检测、双端强制锁定、多订阅白名单可视化多选（自动脱敏）、Clash 防 DNS 泄露配置、LuLu 4.5+ 6 组 11 条内核级防火墙规则**，以及**可直接交给 AI 助手（Claude Code / Codex / Cursor / Antigravity 等）在任意 Mac 上从零生成同款原生 SwiftUI 软件的完整总提示词**。
+> **一文通吃**：本文件整合了 **「Claude护盾（AEGIS GATE）」** 的全部设计、实现、部署与验收规格——包括 **四层零偷跑防护架构、原创液态玻璃 Logo 工艺、Aura Bento 亮/暗双主题前端规格、9 重 Fail-Closed 检测、双端强制锁定、多订阅白名单可视化多选（自动脱敏）、Clash 防 DNS 泄露配置、LuLu 4.5+ 6 组 11 条内核级防火墙规则**，以及**可直接交给 AI 助手（Claude Code / Codex / Cursor / Antigravity 等）在任意 Mac 上从零生成同款原生 SwiftUI 软件的完整总提示词**。
 >
 > **隐私声明**：本文档所有示例 IP 均使用 RFC 5737 文档测试段（`198.51.100.x` / `203.0.113.x`），所有订阅名称、UID 与路径均已彻底脱敏，不含任何个人敏感信息；实机运行时用户配置仅以 `0600` 权限存放于本机 `~/Library/Application Support/claude-guard/config.json`。
 
@@ -30,7 +30,7 @@
                                         │ 强制经本地门禁
                                         ▼
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ Layer 1 · Claude 安全启动.app（原生 SwiftUI + Network.framework，零第三方依赖） │
+│ Layer 1 · Claude护盾.app（原生 SwiftUI + Network.framework，零第三方依赖）      │
 │  · 启动前 9 项 Fail-Closed 核验 + 显式三态路由与全 7 目的地逐主机出站门控        │
 │  · 每代次独立独占绑定 127.0.0.1:17897（原子派生许可 + 联合端口释放屏障）         │
 │  · 五层看门狗：SCDynamicStore / kqueue 进程与文件 / 250ms 控制器 / 15s 同链路   │
@@ -106,7 +106,7 @@ Concept — "Liquid Glass Aegis Gate":
 
 - **主窗口**：`912 × 638pt`（`minSize: 840 × 604pt`），透明一体标题栏（`.fullSizeContentView` + `titleVisibility = .hidden` + `titlebarAppearsTransparent = true` + `isMovableByWindowBackground = true`）。
 - **左侧控制栏（固定 `296pt`）**：
-  - 顶部避让交通灯 `22pt` → `48×48pt` 原创液态玻璃光盾 Logo + `Claude 安全启动 / AEGIS GATE · v2.4`；
+  - 顶部避让交通灯 `22pt` → `48×48pt` 原创液态玻璃光盾 Logo + `Claude护盾 / AEGIS GATE · v2.4`；
   - **圆形安全雷达卡**：`58pt` 渐变进度圆环（外光晕 `66pt`）+ 中心 `9 / OF 9` + 单行锐利文案（杜绝 CJK 孤字折行）+ 隔 `13pt` 的 9 段激光进度条；
   - **非对称双格遥测 Bento**：左格 `出口地址` 固定 `146pt`（`11.2pt monospaced` + `minimumScaleFactor(0.84)`，完整展示 `***.***.100.42` 零省略），右格 `落地节点` 自适应宽度；
   - **启动目标双卡**：`Claude 桌面端` / `Claude Code 终端`（终端模式下方展开目录条，自动把 `$HOME` 折叠为 `~`）；
@@ -145,7 +145,7 @@ Concept — "Liquid Glass Aegis Gate":
 - **瞬时解锁与防更新**：启动器打开时自动确保全部去掉执行权限；点击「安全打开」时**仅瞬时解锁目标单个二进制**（启动桌面端时**不解锁 `ShipIt`**，并向桌面端与终端注入 `DISABLE_AUTOUPDATER=1` 与 `CLAUDE_AIRLOCK_GUARDED=1`），在 `defer` 中立即锁回。
 - **常驻防脱管与新版本自动补锁**：应用常驻期间通过 `kqueue EVFILT_VNODE` 监听 `~/.local/share/claude/versions` 叠加 `1s` 定时巡检（桌面端退出后追加 `+0.4s / +1.2s / +2.5s / +4.5s` 密集复检）：发现新装 CLI 或 `ShipIt` 覆写立即自动补锁，发现任何未归属当前受管会话的 `Claude.app` / `ShipIt` / 终端及 IDE `claude` 进程立即 `SIGSTOP + SIGKILL` 查杀并通知。
 - **配套 Shell 护栏**：运行 `./scripts/install-shell-guard.sh` 在 `~/.zshrc` 写入 `claude()` 拦截函数，阻断普通终端经裸 `127.0.0.1:7897` 直接运行 `claude`。
-- **系统权限**：锁定 `/Applications/Claude.app` 与 `ShipIt` 需在「系统设置 → 隐私与安全性 → App 管理」勾选「Claude 安全启动」（每次重编新签名后需先关再开一次）；CLI 二进制位于用户目录无需额外授权。
+- **系统权限**：锁定 `/Applications/Claude.app` 与 `ShipIt` 需在「系统设置 → 隐私与安全性 → App 管理」勾选「Claude护盾」（每次重编新签名后需先关再开一次）；CLI 二进制位于用户目录无需额外授权。
 
 ### 3. 五层实时看门狗与两阶段原子断流（`LocalGateProxy` + `ProcessGuard`）
 - **共享独占门禁**：每代次独立绑定 `127.0.0.1:17897`（禁用地址复用），桌面端注入 `--proxy-server=http://127.0.0.1:17897`（严禁 `--proxy-bypass-list=<-loopback>`），桌面与终端均清除 `NO_PROXY` 并齐设大小写 `HTTP(S)_PROXY`/`ALL_PROXY` + `NODE_USE_ENV_PROXY=1`。
@@ -202,7 +202,7 @@ sudo networksetup -setv6LinkLocal "iPhone USB"
 - 安装：`brew install --cask lulu`，在 `系统设置 → 通用 → 登录项与扩展 → 网络扩展` 激活 `com.objective-see.lulu.extension`，保持主程序常驻在线。
 - 全局开关：启用防火墙（未勾选 Disable）、关闭 Passive Mode、开启 `Allow Apple Programs` 与 `Allow DNS Traffic`。
 - **`Allow Localhost` 必须关闭（严格锁死 `17897`）**：
-  - 先在 LuLu `Rules...` 添加 **`[组 0]`**：`Program path = Claude 安全启动.app`（`/Applications/Claude 安全启动.app` 或 `~/Applications/Claude 安全启动.app`）→ `Allow 127.0.0.1:*`；
+  - 先在 LuLu `Rules...` 添加 **`[组 0]`**：`Program path = Claude护盾.app`（`/Applications/Claude护盾.app` 或 `~/Applications/Claude护盾.app`）→ `Allow 127.0.0.1:*`；
   - 再到 LuLu `设置 → 规则` **取消勾选「允许 localhost 流量 (Allow Localhost)」**（`allowLocalHost = False`），使内核连 `127.0.0.1:7897` 也禁止 Claude 直连，彻底封死脱管或裸跑绕过。
 
 ### 2. 核心 6 组 11 条规则照抄表
@@ -241,10 +241,10 @@ chmod +x ./build.sh
 ./build.sh
 
 # 2. 校验签名完整性
-codesign --verify --deep --strict "./build/Claude 安全启动.app"
+codesign --verify --deep --strict "./build/Claude护盾.app"
 
 # 3. 运行零侵扰隔离自测套件（绝不触碰运行中的 Claude、17897 与线上 ~/Library）
-BIN="./build/Claude 安全启动.app/Contents/MacOS/claude-guard"
+BIN="./build/Claude护盾.app/Contents/MacOS/claude-guard"
 "$BIN" --self-test             # T2: 36 场景确定性门控、LuLu 实读校验、新 CLI 自动补锁、脱管查杀与逐主机外联计数测试
 "$BIN" --test-fast-watchdog    # T3: 250ms 热路径、单调预算、IP 掩码、全链路日志脱敏与 0600 落盘
 "$BIN" --test-gate-cutoff      # T4: 本地门禁断流、三态取消恢复与子进程默认拒绝
@@ -253,9 +253,9 @@ BIN="./build/Claude 安全启动.app/Contents/MacOS/claude-guard"
 
 # 4. 安装到用户应用程序目录并打开
 mkdir -p ~/Applications
-rm -rf ~/Applications/"Claude 安全启动.app"
-cp -R "./build/Claude 安全启动.app" ~/Applications/
-open -a ~/Applications/"Claude 安全启动.app"
+rm -rf ~/Applications/"Claude护盾.app"
+cp -R "./build/Claude护盾.app" ~/Applications/
+open -a ~/Applications/"Claude护盾.app"
 ```
 
 ---
@@ -265,7 +265,7 @@ open -a ~/Applications/"Claude 安全启动.app"
 如果你手头**只有这一份 `.md` 文件**（没有源码仓库），直接把本文件连同下方提示词发给你的 AI 助手（Claude Code / Codex / Cursor / Antigravity），即可在你的 macOS 上从零完整生成并部署同款应用：
 
 ```text
-请严格阅读我附上的《Claude-Airlock-Complete-Guide.md》，在我的 macOS 电脑上从零端到端构建并验收「Claude Airlock（Claude 安全启动 v2.4）」原生 SwiftUI 应用及配套防护：
+请严格阅读我附上的《Claude-Airlock-Complete-Guide.md》，在我的 macOS 电脑上从零端到端构建并验收「Claude Airlock（Claude护盾 v2.4）」原生 SwiftUI 应用及配套防护：
 
 我的信息（留空项请在阶段 0 只读探测后向我确认）：
 - 预期 Claude 出口 IP：<填写或留空由 Clash 经代理探测>
@@ -285,5 +285,5 @@ open -a ~/Applications/"Claude 安全启动.app"
 6. 视觉与功能双验收：
    - 跑通全部编译、签名校验与内置测试（0 failure）；
    - 用离屏 NSHostingView 2x 渲染 6 态脱敏截图（亮/暗就绪、多会话运行、黑夜拦截、亮/暗设置页）亲自看图核对零文字截断与零圆角裁切；
-   - 按第五、六章协助我核对 Clash DNS 防泄露、主机 IPv6 收敛与 LuLu 6 组 11 条规则，全部确认后安装到 ~/Applications/Claude 安全启动.app。
+   - 按第五、六章协助我核对 Clash DNS 防泄露、主机 IPv6 收敛与 LuLu 6 组 11 条规则，全部确认后安装到 ~/Applications/Claude护盾.app。
 ```

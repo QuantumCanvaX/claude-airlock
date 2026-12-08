@@ -49,13 +49,13 @@ fi
 GUARD_BLOCK="$(cat <<'BLOCK'
 # >>> Claude Airlock shell guard >>>
 # Prevent accidental direct `claude` CLI launch over bare 127.0.0.1:7897.
-# Only allows execution when launched through 「Claude 安全启动」 with 127.0.0.1:17897 gate active.
+# Only allows execution when launched through 「Claude护盾」 with 127.0.0.1:17897 gate active.
 claude() {
   if [[ "${CLAUDE_AIRLOCK_GUARDED:-}" != "1" || "${HTTPS_PROXY:-}" != "http://127.0.0.1:17897" ]]; then
     printf '\n' >&2
-    printf '❌ [Claude 安全启动] 已拦截终端直接运行 claude（禁止绕过 17897 门禁直走裸 7897）！\n' >&2
+    printf '❌ [Claude护盾] 已拦截终端直接运行 claude（禁止绕过 17897 门禁直走裸 7897）！\n' >&2
     printf '   当前代理环境变量：HTTPS_PROXY=%s\n' "${HTTPS_PROXY:-<unset>}" >&2
-    printf '   正确用法：打开「Claude 安全启动」→ 切到「Claude Code 终端」→ 点击「安全打开」。\n\n' >&2
+    printf '   正确用法：打开「Claude护盾」→ 切到「Claude Code 终端」→ 点击「安全打开」。\n\n' >&2
     return 126
   fi
   DISABLE_AUTOUPDATER=1 command claude "$@"

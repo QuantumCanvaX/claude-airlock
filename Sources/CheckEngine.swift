@@ -1294,7 +1294,7 @@ enum CheckEngine {
             return (
                 false,
                 "Allow Localhost 未关",
-                "LuLu 仍开启 Allow Localhost（allowLocalHost=true），Claude 可直接绕过 17897 门禁偷走 127.0.0.1:7897！请先在 LuLu Rules 给 Claude 安全启动.app 放行 127.0.0.1:*，再到 LuLu Settings 取消勾选 Allow Localhost"
+                "LuLu 仍开启 Allow Localhost（allowLocalHost=true），Claude 可直接绕过 17897 门禁偷走 127.0.0.1:7897！请先在 LuLu Rules 给 Claude护盾.app 放行 127.0.0.1:*，再到 LuLu Settings 取消勾选 Allow Localhost"
             )
         }
         return (true, snapshot.allowLocalHost == false ? "严格回环已开启" : "偏好正常", "")
@@ -1320,7 +1320,7 @@ enum CheckEngine {
         func isClaudeRelated(_ r: LuLuRuleSummary) -> Bool {
             let gk = r.groupKey.lowercased()
             let p = r.path.lowercased()
-            if gk.contains("claude-guard") || gk.contains("安全启动") || p.contains("claude 安全启动") || p.contains("claude-guard") {
+            if gk.contains("claude-guard") || gk.contains("护盾") || gk.contains("安全启动") || p.contains("claude护盾") || p.contains("claude 护盾") || p.contains("claude 安全启动") || p.contains("claude-guard") {
                 return false
             }
             return gk.contains("com.anthropic.claude")
