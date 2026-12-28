@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Claude护盾 · AEGIS GATE</title>
+  <style>
+/*__INLINE_CSS__*/
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- LEFT CONTROL RAIL (296px) -->
+    <aside class="left-rail">
+      <header class="brand-header">
+        <div class="brand-icon">
+          <img src="__APP_ICON_DATA_URI__" alt="Claude Airlock" />
+        </div>
+        <div>
+          <div class="brand-title">Claude护盾</div>
+          <div class="brand-meta">
+            <span class="brand-tag mono">AEGIS GATE</span>
+            <span class="brand-dot"></span>
+            <span class="brand-ver mono" id="app-version">v0.0.1 · WIN</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Hero Circular Radar Card -->
+      <section class="radar-card">
+        <div class="radar-top">
+          <div class="radar-ring-wrap">
+            <div class="radar-halo" id="radar-halo"></div>
+            <svg class="radar-svg" viewBox="0 0 64 64">
+              <circle class="radar-track" cx="32" cy="32" r="26"></circle>
+              <circle class="radar-progress" id="radar-progress" cx="32" cy="32" r="26"
+                      stroke-dasharray="163.36" stroke-dashoffset="163.36"></circle>
+            </svg>
+            <div class="radar-count">
+              <span class="radar-num" id="radar-passed">0</span>
+              <span class="radar-of mono" id="radar-total">OF 8</span>
+            </div>
+          </div>
+          <div class="radar-info">
+            <div class="status-pill" id="radar-pill">
+              <span class="status-pill-dot" id="radar-pill-dot"></span>
+              <span id="radar-pill-text">待命</span>
+            </div>
+            <div class="radar-headline" id="radar-headline">准备就绪</div>
+            <div class="radar-subline" id="radar-subline">点击重检刷新状态</div>
+          </div>
+        </div>
+        <div class="segment-bar" id="segment-bar"></div>
+      </section>
+
+      <!-- Asymmetric Telemetry Bento -->
+      <section class="bento-row">
+        <div class="bento-tile ip-tile">
+          <div class="bento-label">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="var(--brand-teal)" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            <span>出口地址</span>
+          </div>
+          <div class="bento-primary mono" id="tele-ip">未配置</div>
+          <div class="bento-secondary mono" style="color: var(--brand-teal);" id="tele-region">--</div>
+        </div>
+        <div class="bento-tile node-tile">
+          <div class="bento-label">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="var(--brand-glacier)" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>落地节点</span>
+          </div>
+          <div class="bento-primary mono" id="tele-node">待核验</div>
+          <div class="bento-secondary mono" style="color: var(--brand-glacier);" id="tele-latency">--</div>
+        </div>
+      </section>
+
+      <!-- Target Mode Selector -->
+      <div class="section-label">启动目标</div>
+      <section class="target-list">
+        <button class="target-card selected" id="target-desktop" onclick="window.uiSelectTarget('desktop')">
+          <div class="target-icon-box">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 20h8M12 18v2"/></svg>
+          </div>
+          <div class="target-text">
+            <div class="target-name">Claude 桌面端</div>
+            <div class="target-desc">官方桌面应用 · 独占门禁</div>
+          </div>
+          <span class="target-check" id="check-desktop">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm-1.2 14.2-3.5-3.5 1.4-1.4 2.1 2.1 4.5-4.5 1.4 1.4z"/></svg>
+          </span>
+        </button>
+
+        <button class="target-card" id="target-cli" onclick="window.uiSelectTarget('cli')">
+          <div class="target-icon-box">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          </div>
+          <div class="target-text">
+            <div class="target-name">Claude Code 终端</div>
+            <div class="target-desc">支持多项目目录并发</div>
+          </div>
+          <span class="target-check" id="check-cli" style="display:none;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm-1.2 14.2-3.5-3.5 1.4-1.4 2.1 2.1 4.5-4.5 1.4 1.4z"/></svg>
+          </span>
+        </button>
+
+        <button class="workdir-btn" id="workdir-btn" style="display:none;" onclick="window.uiChooseWorkdir()">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--brand-glacier)"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>
+          <span class="workdir-path mono" id="workdir-path">~</span>
+          <span class="workdir-change">更改</span>
+        </button>
+      </section>
+
+      <div class="rail-spacer"></div>
+
+      <!-- Dual Lock Strip -->
+      <button class="dual-lock-btn unlocked" id="dual-lock-btn" onclick="window.uiToggleLock()">
+        <svg id="lock-icon-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <div class="dual-lock-info">
+          <div class="dual-lock-title" id="lock-title">点击锁定双端入口</div>
+          <div class="dual-lock-sub" id="lock-sub">防止绕过安全门禁裸奔</div>
+        </div>
+        <span class="dual-lock-action" id="lock-action">锁定 →</span>
+      </button>
+
+      <!-- Launch CTA & Conditional Safe Shutdown -->
+      <div class="dock-actions">
+        <button class="primary-cta" id="primary-launch-btn" disabled onclick="window.uiSafeLaunch()">
+          <svg id="launch-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span class="cta-label" id="launch-label">安全打开</span>
+          <span class="keycap mono">Ctrl+↵</span>
+        </button>
+
+        <button class="shutdown-btn" id="safe-shutdown-btn" style="display:none;" onclick="window.uiSafeShutdown()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/><rect x="8.5" y="8.5" width="7" height="7" rx="1" fill="#fff"/></svg>
+          <span id="shutdown-label">安全关闭</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- RIGHT CHECKLIST STAGE -->
+    <main class="right-stage">
+      <div class="utility-bar">
+        <div>
+          <div class="stage-heading" id="stage-heading">九重安全门禁核验</div>
+          <div class="stage-sub">点击任意行展开核验明细 · 默认 Fail-Closed 拦截</div>
+        </div>
+        <div class="utility-spacer"></div>
+
+        <div class="theme-toggle">
+          <button class="theme-btn sun active" id="btn-theme-light" title="切换到明亮模式" onclick="window.uiSetTheme('light')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2 12h2.5M19.5 12H22M4.93 19.07l1.77-1.77M17.3 6.7l1.77-1.77" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+          <button class="theme-btn moon" id="btn-theme-dark" title="切换到黑夜模式" onclick="window.uiSetTheme('dark')">
+            <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="currentColor"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+        </div>
+
+        <button class="recheck-btn" id="recheck-btn" onclick="window.uiStartChecks()">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          <span>重检</span>
+          <span class="keycap subtle mono">Ctrl+R</span>
+        </button>
+
+        <button class="icon-circle-btn" title="查看运行与守护日志" onclick="window.uiOpenLog()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+        </button>
+
+        <button class="icon-circle-btn" title="安全检测与外观设置 (Ctrl+,)" onclick="window.uiOpenSettings()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2" fill="var(--card-surface)"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2" fill="var(--card-surface)"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="11" cy="18" r="2" fill="var(--card-surface)"/></svg>
+        </button>
+      </div>
+
+      <!-- Dynamic Banner Container -->
+      <div class="banner-wrap" id="banner-wrap" style="display:none;"></div>
+
+      <!-- 01~09 Precision Checklist -->
+      <div class="checklist-scroll">
+        <div class="checklist-card" id="checklist-card"></div>
+      </div>
+
+      <!-- Subtle Footer Strip -->
+      <footer class="stage-footer">
+        <div class="footer-gate">
+          <span class="footer-dot" id="footer-dot"></span>
+          <span class="mono" id="footer-gate-text">本地门禁端口 127.0.0.1:17897 就绪</span>
+        </div>
+        <button class="expand-all-btn" id="expand-all-btn" onclick="window.uiToggleExpandAll()">
+          <span id="expand-all-label">展开全部详情</span>
+        </button>
+      </footer>
+    </main>
+  </div>
+
+  <!-- 3-ZONE SETTINGS MODAL -->
+  <div class="modal-overlay" id="settings-overlay">
+    <div class="settings-modal">
+      <div class="modal-header">
+        <div class="modal-header-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="11" cy="18" r="2"/></svg>
+        </div>
+        <div>
+          <div class="modal-title">安全检测与外观设置</div>
+          <div class="modal-sub" id="settings-storage-sub">配置以当前用户独占 ACL 仅存本机 %LOCALAPPDATA%\ClaudeAirlock，订阅地址自动脱敏。</div>
+        </div>
+      </div>
+
+      <div class="modal-body">
+        <!-- Card 1: Theme -->
+        <div class="settings-card">
+          <div class="settings-card-head">
+            <span class="settings-card-title">界面主题</span>
+          </div>
+          <div class="theme-grid">
+            <button class="theme-option" id="set-theme-light" onclick="window.uiDraftTheme('light')">
+              <div style="width:28px;height:22px;border-radius:7px;background:#f2f7fc;border:1px solid rgba(0,0,0,0.09);display:flex;align-items:center;justify-content:center;color:#d97706;flex-shrink:0;">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2 12h2.5M19.5 12H22M4.93 19.07l1.77-1.77M17.3 6.7l1.77-1.77" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              </div>
+              <div>
+                <div style="font-size:11.8px;font-weight:700;color:var(--text-primary);">明亮模式（默认）</div>
+                <div style="font-size:9.8px;color:var(--text-secondary);">珠光瓷白 · 日间高清晰</div>
+              </div>
+            </button>
+            <button class="theme-option" id="set-theme-dark" onclick="window.uiDraftTheme('dark')">
+              <div style="width:28px;height:22px;border-radius:7px;background:#141923;border:1px solid rgba(255,255,255,0.18);display:flex;align-items:center;justify-content:center;color:#6badff;flex-shrink:0;">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+              </div>
+              <div>
+                <div style="font-size:11.8px;font-weight:700;color:var(--text-primary);">黑夜模式</div>
+                <div style="font-size:9.8px;color:var(--text-secondary);">深曜石玻璃 · 夜间护眼</div>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Card 2: Exit IP & Reputation -->
+        <div class="settings-card">
+          <div class="settings-card-head">
+            <span class="settings-card-title">出口与声誉校验</span>
+            <button class="card-head-btn" id="btn-probe-exit" onclick="window.uiProbeExitInSettings()">
+              ✨ 读取当前代理出口
+            </button>
+          </div>
+          <div class="field-row">
+            <div class="field-group">
+              <label class="field-label">期望出口 IPv4</label>
+              <input class="field-input mono" id="in-expected-ip" placeholder="例如 198.51.100.42（可点右上角自动读取）" />
+            </div>
+            <div class="field-group narrow">
+              <label class="field-label">期望国家代码</label>
+              <input class="field-input mono" id="in-expected-country" placeholder="JP" />
+            </div>
+          </div>
+          <div class="probe-msg" id="setup-probe-msg" style="display:none;"></div>
+          <div class="field-row">
+            <div class="field-group">
+              <label class="field-label">最低信任分 (0–100)</label>
+              <input class="field-input mono" id="in-min-score" placeholder="85" />
+            </div>
+            <div class="field-group">
+              <label class="field-label">最大允许延迟 (ms)</label>
+              <input class="field-input mono" id="in-max-latency" placeholder="6000" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 3: Multi-Select Subscription Allowlist & Policy -->
+        <div class="settings-card">
+          <div class="settings-card-head">
+            <span class="settings-card-title">订阅白名单（支持多选）与代理策略</span>
+            <button class="card-head-btn" onclick="window.uiRefreshProfiles()">↻ 刷新列表</button>
+          </div>
+          <div class="sub-toolbar">
+            <span class="sub-count-pill warn" id="sub-count-pill">未配置订阅（默认拦截）</span>
+            <button class="sub-quick-btn" id="btn-quick-current" style="display:none;" onclick="window.uiAddCurrentSub()">一键勾选当前</button>
+            <button class="sub-link-btn" style="margin-left:auto;" id="btn-reveal-url" onclick="window.uiToggleRevealURL()">👁 显示地址</button>
+          </div>
+
+          <div class="sub-list" id="clash-sub-list"></div>
+          <div class="sub-list" id="manual-sub-list"></div>
+
+          <div id="manual-sub-form" class="manual-form" style="display:none;">
+            <div class="field-group">
+              <label class="field-label">订阅地址 URL（精确匹配，推荐）</label>
+              <input class="field-input mono" id="man-url" placeholder="https://example.com/sub-xxxx" />
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label class="field-label">备注名称（可选）</label>
+                <input class="field-input" id="man-name" placeholder="JP-Clean-Sub" />
+              </div>
+              <div class="field-group">
+                <label class="field-label">订阅 UID / 服务器域名（可选）</label>
+                <input class="field-input mono" id="man-uid" placeholder="UID 或 host" />
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;">
+              <button class="btn-secondary" style="padding:4px 10px;font-size:11px;" onclick="window.uiHideManualForm()">取消</button>
+              <button class="btn-primary" style="padding:4px 12px;font-size:11px;" onclick="window.uiCommitManualSub()">加入白名单</button>
+            </div>
+          </div>
+          <button class="add-manual-btn" id="btn-show-manual" onclick="window.uiShowManualForm()">+ 手动添加订阅地址</button>
+
+          <div style="height:1px;background:var(--divider);margin:2px 0;"></div>
+
+          <div class="switch-row">
+            <div class="switch-text">
+              <div class="switch-title">强制要求 Clash 全局模式</div>
+              <div class="switch-sub">防止规则分流导致业务域名意外直连</div>
+            </div>
+            <button class="toggle-switch on" id="sw-global" onclick="window.uiToggleDraftSwitch('requireGlobalMode')"><span class="toggle-knob"></span></button>
+          </div>
+
+          <div class="switch-row">
+            <div class="switch-text">
+              <div class="switch-title">要求 Windows 防火墙零直连规则在线（第 09 项）</div>
+              <div class="switch-sub">内核 WFP 级封死一切非 127.0.0.1:17897 外部直连</div>
+            </div>
+            <button class="toggle-switch" id="sw-firewall" onclick="window.uiToggleDraftSwitch('requireFirewall')"><span class="toggle-knob"></span></button>
+          </div>
+        </div>
+
+        <!-- Card 4: Terminal Choice -->
+        <div class="settings-card">
+          <div class="settings-card-head">
+            <span class="settings-card-title">终端启动偏好</span>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span style="font-size:11.8px;font-weight:500;">Claude Code 终端</span>
+            <div class="seg-control" id="term-seg">
+              <button class="seg-btn active" data-val="auto" onclick="window.uiDraftTerm('auto')">自动</button>
+              <button class="seg-btn" data-val="wt" onclick="window.uiDraftTerm('wt')">Windows Terminal</button>
+              <button class="seg-btn" data-val="pwsh" onclick="window.uiDraftTerm('pwsh')">PS7</button>
+              <button class="seg-btn" data-val="powershell" onclick="window.uiDraftTerm('powershell')">PowerShell</button>
+              <button class="seg-btn" data-val="cmd" onclick="window.uiDraftTerm('cmd')">CMD</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-secondary" onclick="window.uiCloseSettings()">取消</button>
+        <button class="btn-primary" onclick="window.uiSaveSettings()">保存并重新检测</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+/*__INLINE_JS__*/
+  </script>
+</body>
+</html>

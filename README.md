@@ -1,20 +1,20 @@
 <div align="center">
   <img src="docs/screenshots/app_icon.png" width="128" height="128" alt="Claude Airlock Logo" />
   <h1>Claude Airlock</h1>
-  <p><strong>A fail-closed macOS airlock &amp; proxy gatekeeper for Claude Desktop and Claude Code</strong></p>
-  <p>macOS 原生 SwiftUI 双层防直连安全气闸（Claude护盾 · 本地独占门禁 · 五层实时看门狗）</p>
+  <p><strong>A fail-closed macOS &amp; Windows airlock &amp; proxy gatekeeper for Claude Desktop and Claude Code</strong></p>
+  <p>macOS（原生 SwiftUI）&amp; Windows（Pure Go + WebView2）双平台防直连安全气闸（Claude护盾 · 本地独占门禁 · 五层实时看门狗）</p>
   <p>
-    <img alt="Platform" src="https://img.shields.io/badge/macOS-13.0%2B%20(Apple%20Silicon%20%26%20Intel)-0C937E?style=flat-square" />
-    <img alt="Swift" src="https://img.shields.io/badge/Swift-Native%20SwiftUI%20(Zero%20Deps)-2D6FE7?style=flat-square" />
-    <img alt="Release" src="https://img.shields.io/badge/Release-v0.0.3-10B981?style=flat-square" />
-    <img alt="Roadmap" src="https://img.shields.io/badge/Windows%20%26%20Linux-Planned-64748B?style=flat-square" />
+    <img alt="macOS" src="https://img.shields.io/badge/macOS-13.0%2B%20(Apple%20Silicon%20%26%20Intel)-0C937E?style=flat-square" />
+    <img alt="Windows" src="https://img.shields.io/badge/Windows-10%2F11%20(x64%20%26%20ARM64)-2D6FE7?style=flat-square" />
+    <img alt="Release" src="https://img.shields.io/badge/Release-v0.0.4%20(macOS%200.0.3%20%7C%20Win%200.0.1)-10B981?style=flat-square" />
+    <img alt="Roadmap" src="https://img.shields.io/badge/Linux-Planned-64748B?style=flat-square" />
     <img alt="License" src="https://img.shields.io/badge/License-MIT-0E9E6C?style=flat-square" />
   </p>
 </div>
 
 ---
 
-**Claude Airlock（Claude护盾）** 是一款零第三方依赖的 macOS 原生 SwiftUI 安全气闸工具，专为配合 **Clash（Clash Verge Rev / Mihomo Party）** 与 **LuLu 开源防火墙** 使用而设计：
+**Claude Airlock（Claude护盾）** 是一款同时支持 **macOS（原生 SwiftUI，零第三方依赖）** 与 **Windows 10/11（Pure Go + Edge WebView2，详见 [`windows/`](windows/README.md)）** 的防直连安全气闸工具，专为配合 **Clash（Clash Verge Rev / Mihomo Party）** 与系统级防火墙（macOS **LuLu** / Windows **Defender WFP & Fort Firewall**）使用而设计：
 
 - **启动前 9 重 Fail-Closed 门禁**：逐项校验代理核心、多订阅白名单精确匹配（支持多个主备/双线订阅）、系统代理/TUN、多源出口 IP、第三方 IP 声誉参考分、Clash DNS 出口防泄露、IPv6 收敛、固定节点路由与 **LuLu 防火墙底层配置+规则表实读校验（默认强制关闭 `Allow Localhost`，真锁死 `17897`）**；任一异常即拦截启动。
 - **30 秒极速接入**：提供 `./install.sh` 一键编译、自测与安装（支持 `--install-shell-guard` 同步给 `~/.zshrc` 加防绕过护栏）；首次打开内建引导横幅，设置页支持**经代理安全门控一键读取当前出口 IP 与国家**，并直接可视化多选 Clash 已导入订阅。
@@ -61,22 +61,49 @@
   </tr>
 </table>
 
+<details>
+<summary><b>查看 Windows 10/11 版界面预览（明亮 / 黑夜 / 设置面板）</b></summary>
+<br />
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="windows/docs/screenshots/01_win_light_ready.png" alt="Windows 明亮模式 · 9/9 就绪" />
+      <br /><sub><b>Windows 明亮模式 · 9/9 全绿就绪</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="windows/docs/screenshots/02_win_dark_ready.png" alt="Windows 黑夜模式 · 9/9 就绪" />
+      <br /><sub><b>Windows 黑夜模式（Obsidian）· 9/9 就绪</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="windows/docs/screenshots/03_win_light_settings.png" width="76%" alt="Windows 设置面板" />
+      <br /><sub><b>Windows 设置面板（一键读取代理出口 + 多订阅白名单 + 防火墙开关）</b></sub>
+    </td>
+  </tr>
+</table>
+</details>
+
 ---
 
 ## 下载与安装（30 秒上手）
 
 ### 方式一：直接下载预编译安装包（推荐 · 免编译）
 
-前往右侧 **[Releases 页面](https://github.com/QuantumCanvaX/claude-airlock/releases)**，按你的电脑系统与 CPU 架构下载对应安装包：
+前往右侧 **[Releases 页面](https://github.com/QuantumCanvaX/claude-airlock/releases)**，按你的电脑系统与 CPU 架构直接下载对应安装包：
 
 | 平台 | CPU 架构 | 安装包 | 状态 |
 | --- | --- | --- | :---: |
-| **macOS 13.0+** | **Apple Silicon**（M1 / M2 / M3 / M4） | [`Claude-Airlock-0.0.3-macOS-arm64.dmg`](https://github.com/QuantumCanvaX/claude-airlock/releases/tag/v0.0.3) | ✅ 已发布（`v0.0.3`） |
-| **macOS 13.0+** | **Intel Mac**（`x86_64`） | [`Claude-Airlock-0.0.3-macOS-x86_64.dmg`](https://github.com/QuantumCanvaX/claude-airlock/releases/tag/v0.0.3) | ✅ 已发布（`v0.0.3`） |
-| **Windows 10/11** | `x64` / `arm64` | — | 🚧 规划中（即将开放） |
+| **macOS 13.0+** | **Apple Silicon**（M1 / M2 / M3 / M4） | [`Claude-Airlock-0.0.3-macOS-arm64.dmg`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.4/Claude-Airlock-0.0.3-macOS-arm64.dmg) | ✅ 已发布（macOS `v0.0.3`） |
+| **macOS 13.0+** | **Intel Mac**（`x86_64`） | [`Claude-Airlock-0.0.3-macOS-x86_64.dmg`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.4/Claude-Airlock-0.0.3-macOS-x86_64.dmg) | ✅ 已发布（macOS `v0.0.3`） |
+| **Windows 10/11** | **x64**（Intel / AMD · 安装向导） | [`Claude-Airlock-0.0.1-Windows-x64-Setup.exe`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.4/Claude-Airlock-0.0.1-Windows-x64-Setup.exe) | ✅ 已发布（Win `v0.0.1`） |
+| **Windows 10/11** | **x64**（Intel / AMD · 纯绿色便携版） | [`Claude-Airlock-0.0.1-Windows-x64-Portable.zip`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.4/Claude-Airlock-0.0.1-Windows-x64-Portable.zip) | ✅ 已发布（Win `v0.0.1`） |
+| **Windows 11** | **ARM64**（骁龙 / Surface · 纯绿色便携版） | [`Claude-Airlock-0.0.1-Windows-arm64-Portable.zip`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.4/Claude-Airlock-0.0.1-Windows-arm64-Portable.zip) | ✅ 已发布（Win `v0.0.1`） |
 | **Linux** | `x86_64` / `arm64` | — | 🚧 规划中（即将开放） |
 
-> 💡 **如何确认我的 Mac 是哪种 CPU？** 点击左上角 ** → 关于本机**：显示「Apple M1/M2/M3/M4」选 **`arm64`**；显示「Intel」选 **`x86_64`**。
+> 💡 **如何确认我的电脑架构？**
+> - **macOS**：点击左上角 ** → 关于本机**，显示「Apple M1/M2/M3/M4」选 **`arm64`**，显示「Intel」选 **`x86_64`**。
+> - **Windows**：按 **`Win + I` → 系统 → 系统信息**，显示「基于 x64 的处理器」选 **`x64`**（绝大多数电脑），显示「基于 ARM 的处理器」选 **`arm64`**。
 
 **macOS DMG 安装步骤：**
 1. 双击下载的 `.dmg` 文件，将 **`Claude护盾.app`** 拖拽到 **`Applications`** 文件夹。
@@ -86,11 +113,26 @@
    ```
    *(所有安装包均附带 `SHA256SUMS.txt`，可在终端用 `shasum -a 256 -c SHA256SUMS.txt` 校验完整性。)*
 
+**Windows 安装步骤（安装版 / 绿色版二选一）：**
+1. **安装版**：双击 **`Claude-Airlock-0.0.1-Windows-x64-Setup.exe`** 按向导完成安装（当前用户级安装，无需管理员权限，自动创建桌面/开始菜单快捷方式）。
+2. **纯绿色便携版**：将 **`Portable.zip`** 解压到任意可写目录（如 `D:\Tools\ClaudeAirlock\`，勿放入 `C:\Program Files`），直接双击 **`ClaudeAirlock.exe`** 即可运行（零写注册表、零写 AppData，数据全在 `.\data\`）。
+3. **首次打开 SmartScreen 提示**：本项目未购买商业 EV 代码签名证书，若弹出“Windows 已保护你的电脑”，点击 **「更多信息」→「仍要运行」** 即可。详见 **[Windows 完整安装指引](windows/docs/INSTALL-GUIDE.md)** 与 **[Windows 完整操作指引](windows/docs/USER-GUIDE.md)**。
+
 ---
 
-### 方式二：从源码一键编译安装（零隔离提示）
+### 方式二：从源码一键编译安装（零隔离 / SmartScreen 提示）
 
-### 前置环境
+#### Windows 10/11（PowerShell，需 Go 1.26+ / 无需 C 编译器）
+
+```powershell
+git clone https://github.com/QuantumCanvaX/claude-airlock.git
+cd claude-airlock
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+> 💡 如不想安装 Go 环境，直接用上方 **Releases 预编译安装包** 即可；国内网络如 `go` 拉依赖慢，可先执行 `go env -w GOPROXY=https://goproxy.cn,direct`。完整 Windows 模块说明见 [`windows/README.md`](windows/README.md)。
+
+#### macOS 13.0+（Terminal，需 Xcode Command Line Tools）
 
 | 组件 | 是否必需 | 说明 |
 | --- | :---: | --- |
@@ -212,7 +254,11 @@ sudo networksetup -setv6LinkLocal "iPhone USB"
 
 | 文档 / 脚本 | 用途 |
 | --- | --- |
-| **[install.sh](install.sh)** | 一键检查环境、编译签名、隔离自测并安装到 `~/Applications` |
+| **[install.sh](install.sh)** | macOS 一键检查环境、编译签名、隔离自测并安装到 `~/Applications` |
+| **[install.ps1](install.ps1)** | Windows 根目录快捷安装入口（转发至 [`windows/install.ps1`](windows/install.ps1) 一键编译、自测并安装） |
+| **[windows/README.md](windows/README.md)** | **Windows 10/11 原生版主页**（Pure Go + WebView2 架构、安装指引、操作指引与防火墙说明） |
+| **[windows/docs/INSTALL-GUIDE.md](windows/docs/INSTALL-GUIDE.md)** | **Windows 完整安装指引**（Setup.exe 向导、绿色便携版、源码编译与彻底卸载） |
+| **[windows/docs/USER-GUIDE.md](windows/docs/USER-GUIDE.md)** | **Windows 完整操作指引**（30 秒 2 步配置、NTFS 双端锁、01~09 逐项排障与五层看门狗） |
 | **[scripts/package-release.sh](scripts/package-release.sh)** | 一键跨架构编译并打包 Apple Silicon (`arm64`) 与 Intel (`x86_64`) `.dmg` 安装包及 `SHA256SUMS.txt` |
 | **[scripts/print-lulu-paths.sh](scripts/print-lulu-paths.sh)** | 只读探测本机用户名、`Claude护盾.app` 安装路径与 Claude/CLI 版本，一键打印 `[组 0]` + 6 组 11 条 LuLu 严格规则 |
 | **[scripts/install-shell-guard.sh](scripts/install-shell-guard.sh)** | 幂等给 `~/.zshrc` 注入 `claude()` 防裸连 7897 拦截护栏（支持 `--dry-run` / `--uninstall`，不影响其他 CLI 工具代理） |
@@ -234,9 +280,10 @@ sudo networksetup -setv6LinkLocal "iPhone USB"
 ├── Claude-Airlock-Complete-Guide.md        # 单文件全栈复刻与设计总指南（可喂 AI 一键生成）
 ├── LICENSE                                 # MIT 开源协议
 ├── VERSION                                 # 当前发布版本号（如 0.0.1）
-├── install.sh                              # 一键环境检查、编译、隔离自测与安全安装脚本
-├── build.sh                                # 零依赖 swiftc 原生多架构编译与签名脚本（支持 --arch arm64/x86_64）
-├── Sources/                                # 9 个原生 Swift 6 源码模块
+├── install.sh                              # macOS 一键环境检查、编译、隔离自测与安全安装脚本
+├── install.ps1                             # Windows 根目录一键源码编译安装入口（调用 windows/install.ps1）
+├── build.sh                                # macOS 零依赖 swiftc 原生多架构编译与签名脚本（支持 --arch arm64/x86_64）
+├── Sources/                                # macOS 版 9 个原生 Swift 6 源码模块
 │   ├── Models.swift                        # 配置模型、多订阅白名单、三态路由、原子许可与 IP 掩码
 │   ├── Logger.swift                        # 正则凭证脱敏 + 公网 IP 掩码 + ~ 路径折叠 0600 日志器
 │   ├── ShellHelper.swift                   # 默认拒绝子进程调度与单调时钟非阻塞网络工具
@@ -246,6 +293,16 @@ sudo networksetup -setv6LinkLocal "iPhone USB"
 │   ├── ProcessGuard.swift                  # 双端锁 ClaudeAppLock、五层看门狗与全状态机
 │   ├── ContentView.swift                   # Aura Bento 亮/暗双主题、首次引导与多订阅设置面板
 │   └── ClaudeGuardApp.swift                # 应用入口与 T2~T6 全量 CLI 隔离测试套件
+├── windows/                                # Windows 10/11 原生版（Pure Go + WebView2，CGO=0）
+│   ├── README.md                           # Windows 版说明与架构对照
+│   ├── go.mod / go.sum / VERSION           # Go 模块定义与 Windows 版版本号
+│   ├── install.ps1                         # Windows 本机一键源码编译、隔离自测与安装脚本
+│   ├── cmd/claude-airlock/                 # GUI 入口、CLI 参数、全量自测与 .syso 图标清单资源
+│   ├── internal/                           # 12 个核心模块（Win32/JobObject/NTFS 锁/WFP/RFC1035 DNS/独占门禁/看门狗/UI）
+│   ├── web/                                # 内嵌 Aura Bento 液态玻璃前端界面
+│   ├── installer/claude-airlock.nsi        # NSIS 3.x Modern UI 2 Windows 安装包脚本
+│   ├── scripts/                            # Windows 构建、交叉打包、防火墙部署与 Clash DNS 脚本
+│   └── docs/                               # Windows 安装指引、操作指引、防火墙规格与 2x 截图
 ├── Resources/                              # 原创液态玻璃光盾 AppIcon.icns & AppIconMark.png
 ├── scripts/                                # LuLu 路径生成脚本、Shell 护栏、Clash DNS 覆写脚本与图标脚本
 ├── configs/                                # 100% 脱敏跨平台配置包（macOS / Windows / Clash）
