@@ -25,14 +25,15 @@ func RunGUI(previewMode bool) int {
 	paths := config.CurrentPaths()
 	_ = os.MkdirAll(paths.WebViewDataDir, 0o700)
 
+	initW, initH := winapi.InitialWindowMetrics(960, 700)
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:     false,
 		DataPath:  paths.WebViewDataDir,
 		AutoFocus: true,
 		WindowOptions: webview2.WindowOptions{
 			Title:  "Claude护盾 · AEGIS GATE",
-			Width:  932,
-			Height: 676,
+			Width:  initW,
+			Height: initH,
 			IconId: 1,
 			Center: true,
 		},
@@ -43,9 +44,10 @@ func RunGUI(previewMode bool) int {
 	}
 	defer w.Destroy()
 
-	w.SetSize(840, 604, webview2.HintMin)
-
 	hwnd := uintptr(w.Window())
+	minW, minH := winapi.AdjustAndCenterWindowForDPI(hwnd, 960, 700, 840, 604)
+	w.SetSize(minW, minH, webview2.HintMin)
+
 	snap := ctrl.Snapshot()
 	winapi.SetWindowDarkMode(hwnd, snap.Config.ThemeMode == config.ThemeDark)
 
@@ -105,7 +107,7 @@ func runEdgeAppFallback(ctrl *AppController) int {
 
 	browser := findChromiumBrowser()
 	if browser != "" {
-		cmd := exec.Command(browser, "--app="+urlStr, "--window-size=932,676")
+		cmd := exec.Command(browser, "--app="+urlStr, "--window-size=960,700")
 		if err := cmd.Start(); err == nil {
 			_ = cmd.Wait()
 			return 0

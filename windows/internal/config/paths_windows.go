@@ -3,9 +3,11 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
-	"unsafe"
+	"runtime"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -32,6 +34,8 @@ func defaultLivePaths() GuardPaths {
 }
 
 // hardenPrivateFileACL restricts file DACL exclusively to the current user SID (Windows equivalent of POSIX 0600).
+// Note: windows.ACLFromEntries already frees its Win32 heap allocation and returns a Go-managed *windows.ACL,
+// so callers MUST NOT pass the returned pointer to windows.LocalFree (doing so triggers STATUS_HEAP_CORRUPTION).
 func hardenPrivateFileACL(path string) error {
 	token := windows.GetCurrentProcessToken()
 	user, err := token.GetTokenUser()
@@ -56,9 +60,8 @@ func hardenPrivateFileACL(path string) error {
 	if err != nil {
 		return err
 	}
-	defer windows.LocalFree(windows.Handle(unsafe.Pointer(acl)))
 
-	return windows.SetNamedSecurityInfo(
+	err = windows.SetNamedSecurityInfo(
 		path,
 		windows.SE_FILE_OBJECT,
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
@@ -67,6 +70,18 @@ func hardenPrivateFileACL(path string) error {
 		acl,
 		nil,
 	)
+	runtime.KeepAlive(acl)
+	if err != nil {
+		// Portable mode on FAT32/exFAT USB drives or network shares does not support NTFS DACLs;
+		// degrade gracefully instead of failing config persistence.
+		if errors.Is(err, windows.ERROR_INVALID_FUNCTION) ||
+			errors.Is(err, windows.ERROR_NOT_SUPPORTED) ||
+			errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 func atomicReplaceFile(src, dst string) error {
@@ -78,5 +93,17 @@ func atomicReplaceFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	return windows.MoveFileEx(srcPtr, dstPtr, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
+	var lastErr error
+	for attempt := 0; attempt < 4; attempt++ {
+		err = windows.MoveFileEx(srcPtr, dstPtr, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) && !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+			return err
+		}
+		time.Sleep(time.Duration(25*(attempt+1)) * time.Millisecond)
+	}
+	return lastErr
 }

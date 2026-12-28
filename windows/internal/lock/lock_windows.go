@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unsafe"
 
@@ -67,10 +68,10 @@ func isFileLockedPlatform(path string) bool {
 		return false
 	}
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
-	if err != nil {
+	if err != nil || sd == nil {
 		return false
 	}
-	defer windows.LocalFree(windows.Handle(unsafe.Pointer(sd)))
+	defer runtime.KeepAlive(sd)
 
 	dacl, _, err := sd.DACL()
 	if err != nil || dacl == nil {
@@ -127,7 +128,10 @@ func setFileLockedPlatform(path string, locked bool) error {
 		}
 		return fmt.Errorf("读取文件权限失败 (%s): %w", path, err)
 	}
-	defer windows.LocalFree(windows.Handle(unsafe.Pointer(sd)))
+	if sd == nil {
+		return fmt.Errorf("读取文件权限返回空安全描述符 (%s)", path)
+	}
+	defer runtime.KeepAlive(sd)
 
 	oldDACL, _, err := sd.DACL()
 	if err != nil {
@@ -179,7 +183,6 @@ func setFileLockedPlatform(path string, locked bool) error {
 	if err != nil {
 		return fmt.Errorf("构造 NTFS ACL 失败: %w", err)
 	}
-	defer windows.LocalFree(windows.Handle(unsafe.Pointer(newDACL)))
 
 	err = windows.SetNamedSecurityInfo(
 		path,
@@ -190,6 +193,7 @@ func setFileLockedPlatform(path string, locked bool) error {
 		newDACL,
 		nil,
 	)
+	runtime.KeepAlive(newDACL)
 	if err != nil {
 		if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 			return ErrPermissionDenied

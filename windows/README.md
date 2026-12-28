@@ -6,7 +6,7 @@
   <p>
     <img alt="Platform" src="https://img.shields.io/badge/Windows-10%2F11%20(x64%20%26%20arm64)-0C937E?style=flat-square" />
     <img alt="Go" src="https://img.shields.io/badge/Go-Pure%20Go%20%2B%20WebView2%20(CGO%3D0)-2D6FE7?style=flat-square" />
-    <img alt="Release" src="https://img.shields.io/badge/Release-v0.0.1-10B981?style=flat-square" />
+    <img alt="Release" src="https://img.shields.io/badge/Release-v0.0.2-10B981?style=flat-square" />
     <img alt="License" src="https://img.shields.io/badge/License-MIT-0E9E6C?style=flat-square" />
   </p>
 </div>
@@ -52,14 +52,14 @@
 
 ### 方式一：直接下载预编译安装包（推荐 · 免 Go 环境）
 
-前往 **[GitHub Releases 页面](https://github.com/QuantumCanvaX/claude-airlock/releases/tag/v0.0.4)** 按 CPU 架构直接下载：
+前往 **[GitHub Releases 页面](https://github.com/QuantumCanvaX/claude-airlock/releases/tag/v0.0.5)** 按 CPU 架构直接下载：
 
 | 文件 | 适用平台与架构 | 说明 |
 | --- | --- | --- |
-| **[`Claude-Airlock-0.0.1-Windows-x64-Setup.exe`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.4/Claude-Airlock-0.0.1-Windows-x64-Setup.exe)** | Windows 10/11 `x64`（Intel / AMD） | **NSIS 3 图形化一键安装向导**（无需管理员权限，自动创建桌面/开始菜单快捷方式与卸载入口） |
-| **[`Claude-Airlock-0.0.1-Windows-x64-Portable.zip`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.4/Claude-Airlock-0.0.1-Windows-x64-Portable.zip)** | Windows 10/11 `x64`（Intel / AMD） | **纯绿色便携压缩包**（内置 `.portable` + `data\`，免安装、零写注册表、零写 AppData、删目录零残留） |
-| **[`Claude-Airlock-0.0.1-Windows-arm64-Portable.zip`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.4/Claude-Airlock-0.0.1-Windows-arm64-Portable.zip)** | Windows 11 `arm64`（骁龙 / Surface） | **原生 ARM64 纯绿色便携压缩包**（同上，零注册表、零 AppData） |
-| **[`SHA256SUMS.txt`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.4/SHA256SUMS.txt)** | 全部安装包 | SHA-256 完整性校验清单 |
+| **[`Claude-Airlock-0.0.2-Windows-x64-Setup.exe`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.5/Claude-Airlock-0.0.2-Windows-x64-Setup.exe)** | Windows 10/11 `x64`（Intel / AMD） | **NSIS 3 图形化一键安装向导**（无需管理员权限，自动创建桌面/开始菜单快捷方式与卸载入口） |
+| **[`Claude-Airlock-0.0.2-Windows-x64-Portable.zip`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.5/Claude-Airlock-0.0.2-Windows-x64-Portable.zip)** | Windows 10/11 `x64`（Intel / AMD） | **纯绿色便携压缩包**（内置 `.portable` + `data\`，免安装、零写注册表、零写 AppData、删目录零残留） |
+| **[`Claude-Airlock-0.0.2-Windows-arm64-Portable.zip`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.5/Claude-Airlock-0.0.2-Windows-arm64-Portable.zip)** | Windows 11 `arm64`（骁龙 / Surface） | **原生 ARM64 纯绿色便携压缩包**（同上，零注册表、零 AppData） |
+| **[`SHA256SUMS.txt`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.5/SHA256SUMS.txt)** | 全部安装包 | SHA-256 完整性校验清单 |
 
 ### 方式二：从 Git 源码一键编译安装（需 Go 1.26+，零 C 编译器）
 

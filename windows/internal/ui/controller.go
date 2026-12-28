@@ -356,7 +356,10 @@ func (c *AppController) HandleRPC(method string, rawPayload string) (any, error)
 		c.mu.Lock()
 		c.cfg.ThemeMode = p.Mode
 		if !c.previewMode {
-			_ = c.cfg.Save(config.CurrentPaths())
+			if err := c.cfg.Save(config.CurrentPaths()); err != nil {
+				logger.Shared.Error("保存主题设置失败: " + err.Error())
+				c.lastErrorBanner = "保存配置失败：" + err.Error()
+			}
 		}
 		themeCB := c.onThemeChanged
 		c.mu.Unlock()
@@ -377,7 +380,10 @@ func (c *AppController) HandleRPC(method string, rawPayload string) (any, error)
 			c.cfg.LaunchTarget = config.LaunchTargetDesktop
 		}
 		if !c.previewMode {
-			_ = c.cfg.Save(config.CurrentPaths())
+			if err := c.cfg.Save(config.CurrentPaths()); err != nil {
+				logger.Shared.Error("保存启动目标失败: " + err.Error())
+				c.lastErrorBanner = "保存配置失败：" + err.Error()
+			}
 		}
 		c.mu.Unlock()
 		return c.Snapshot(), nil
@@ -390,7 +396,10 @@ func (c *AppController) HandleRPC(method string, rawPayload string) (any, error)
 			if picked, ok := winapi.PickFolderDialog("选择 Claude Code 工作目录", cur); ok {
 				c.mu.Lock()
 				c.cfg.CLIWorkingDirectory = picked
-				_ = c.cfg.Save(config.CurrentPaths())
+				if err := c.cfg.Save(config.CurrentPaths()); err != nil {
+					logger.Shared.Error("保存工作目录失败: " + err.Error())
+					c.lastErrorBanner = "保存配置失败：" + err.Error()
+				}
 				c.mu.Unlock()
 			}
 		}
@@ -567,8 +576,15 @@ func (c *AppController) HandleRPC(method string, rawPayload string) (any, error)
 			updated.LaunchTarget = c.cfg.LaunchTarget
 		}
 		c.cfg = updated
+		var saveErr error
 		if !c.previewMode {
-			_ = updated.Save(config.CurrentPaths())
+			saveErr = updated.Save(config.CurrentPaths())
+			if saveErr != nil {
+				logger.Shared.Error("保存配置失败: " + saveErr.Error())
+				c.lastErrorBanner = "保存配置失败：" + saveErr.Error()
+			} else {
+				c.lastErrorBanner = ""
+			}
 		}
 		themeCB := c.onThemeChanged
 		running := len(c.sessions) > 0
@@ -576,7 +592,7 @@ func (c *AppController) HandleRPC(method string, rawPayload string) (any, error)
 		if themeCB != nil {
 			themeCB(updated.ThemeMode == config.ThemeDark)
 		}
-		if !c.previewMode && !running {
+		if !c.previewMode && !running && saveErr == nil {
 			c.StartChecks()
 		}
 		return c.Snapshot(), nil

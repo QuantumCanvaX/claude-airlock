@@ -86,7 +86,7 @@ func parseCLIArgs(args []string) (parsedCLI, error) {
 		}
 		return parsedCLI{mode: modeGUI}, nil
 	case "--help", "-h":
-		fmt.Println("Claude Airlock (Windows AEGIS GATE) v0.0.1")
+		fmt.Println("Claude Airlock (Windows AEGIS GATE) v0.0.2")
 		fmt.Println("Usage: ClaudeAirlock.exe [flag]")
 		fmt.Println("  (no args)              Launch native Aura Bento GUI (auto-detects .portable / data\\ green mode)")
 		fmt.Println("  --portable             Force portable green mode (stores all data in .\\data\\, zero AppData writes)")

@@ -5,6 +5,7 @@ package winapi
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os/exec"
 	"strconv"
@@ -33,6 +34,15 @@ var (
 	procIsWindowVisible      = modUser32.NewProc("IsWindowVisible")
 	procShowWindow           = modUser32.NewProc("ShowWindow")
 	procSetForegroundWindow  = modUser32.NewProc("SetForegroundWindow")
+	procGetDpiForSystem      = modUser32.NewProc("GetDpiForSystem")
+	procGetDpiForWindow      = modUser32.NewProc("GetDpiForWindow")
+	procGetWindowLongW       = modUser32.NewProc("GetWindowLongW")
+	procAdjustWindowRectEx   = modUser32.NewProc("AdjustWindowRectEx")
+	procAdjustWindowRectDpi  = modUser32.NewProc("AdjustWindowRectExForDpi")
+	procMonitorFromWindow    = modUser32.NewProc("MonitorFromWindow")
+	procGetMonitorInfoW      = modUser32.NewProc("GetMonitorInfoW")
+	procGetSystemMetrics     = modUser32.NewProc("GetSystemMetrics")
+	procSetWindowPos         = modUser32.NewProc("SetWindowPos")
 	procRegNotifyChangeKey   = modAdvapi32.NewProc("RegNotifyChangeKeyValue")
 )
 
@@ -301,6 +311,18 @@ func dialNamedPipePlatform(pipePath string, timeout time.Duration) (net.Conn, er
 	}
 }
 
+func isPipeEOF(err error) bool {
+	return errors.Is(err, windows.ERROR_BROKEN_PIPE) ||
+		errors.Is(err, windows.ERROR_PIPE_NOT_CONNECTED) ||
+		errors.Is(err, windows.ERROR_HANDLE_EOF)
+}
+
+func cancelAndWaitOverlapped(h windows.Handle, ov *windows.Overlapped) {
+	_ = windows.CancelIoEx(h, ov)
+	var done uint32
+	_ = windows.GetOverlappedResult(h, ov, &done, true)
+}
+
 func (c *namedPipeConn) Read(b []byte) (int, error) {
 	c.mu.Lock()
 	h := c.handle
@@ -322,17 +344,17 @@ func (c *namedPipeConn) Read(b []byte) (int, error) {
 	var done uint32
 	err = windows.ReadFile(h, b, &done, &ov)
 	if err != nil && !errors.Is(err, windows.ERROR_IO_PENDING) {
-		if errors.Is(err, windows.ERROR_BROKEN_PIPE) || errors.Is(err, windows.ERROR_PIPE_NOT_CONNECTED) {
-			return 0, syscall.EINVAL
+		if isPipeEOF(err) {
+			return int(done), io.EOF
 		}
-		return 0, err
+		return int(done), err
 	}
 	if errors.Is(err, windows.ERROR_IO_PENDING) {
 		waitMs := uint32(windows.INFINITE)
 		if !dl.IsZero() {
 			rem := time.Until(dl)
 			if rem <= 0 {
-				_ = windows.CancelIoEx(h, &ov)
+				cancelAndWaitOverlapped(h, &ov)
 				return 0, contextDeadlineErr{}
 			}
 			waitMs = uint32(rem / time.Millisecond)
@@ -342,12 +364,18 @@ func (c *namedPipeConn) Read(b []byte) (int, error) {
 		}
 		res, werr := windows.WaitForSingleObject(ev, waitMs)
 		if werr != nil || res == uint32(windows.WAIT_TIMEOUT) {
-			_ = windows.CancelIoEx(h, &ov)
+			cancelAndWaitOverlapped(h, &ov)
 			return 0, contextDeadlineErr{}
 		}
 		if err := windows.GetOverlappedResult(h, &ov, &done, false); err != nil {
+			if isPipeEOF(err) {
+				return int(done), io.EOF
+			}
 			return int(done), err
 		}
+	}
+	if done == 0 && len(b) > 0 {
+		return 0, io.EOF
 	}
 	return int(done), nil
 }
@@ -373,14 +401,14 @@ func (c *namedPipeConn) Write(b []byte) (int, error) {
 	var done uint32
 	err = windows.WriteFile(h, b, &done, &ov)
 	if err != nil && !errors.Is(err, windows.ERROR_IO_PENDING) {
-		return 0, err
+		return int(done), err
 	}
 	if errors.Is(err, windows.ERROR_IO_PENDING) {
 		waitMs := uint32(windows.INFINITE)
 		if !dl.IsZero() {
 			rem := time.Until(dl)
 			if rem <= 0 {
-				_ = windows.CancelIoEx(h, &ov)
+				cancelAndWaitOverlapped(h, &ov)
 				return 0, contextDeadlineErr{}
 			}
 			waitMs = uint32(rem / time.Millisecond)
@@ -390,7 +418,7 @@ func (c *namedPipeConn) Write(b []byte) (int, error) {
 		}
 		res, werr := windows.WaitForSingleObject(ev, waitMs)
 		if werr != nil || res == uint32(windows.WAIT_TIMEOUT) {
-			_ = windows.CancelIoEx(h, &ov)
+			cancelAndWaitOverlapped(h, &ov)
 			return 0, contextDeadlineErr{}
 		}
 		if err := windows.GetOverlappedResult(h, &ov, &done, false); err != nil {
@@ -550,6 +578,124 @@ func setWindowDarkModePlatform(hwnd uintptr, dark bool) {
 	if r != 0 {
 		procDwmSetWindowAttr.Call(hwnd, dwmwaDark19, uintptr(unsafe.Pointer(&val)), unsafe.Sizeof(val))
 	}
+}
+
+type winMonitorInfo struct {
+	CbSize    uint32
+	RcMonitor Rect
+	RcWork    Rect
+	DwFlags   uint32
+}
+
+func querySystemDPI() uint32 {
+	if procGetDpiForSystem.Find() == nil {
+		if r, _, _ := procGetDpiForSystem.Call(); r >= 96 {
+			return uint32(r)
+		}
+	}
+	return 96
+}
+
+func queryWindowDPI(hwnd uintptr) uint32 {
+	if hwnd != 0 && procGetDpiForWindow.Find() == nil {
+		if r, _, _ := procGetDpiForWindow.Call(hwnd); r >= 96 {
+			return uint32(r)
+		}
+	}
+	return querySystemDPI()
+}
+
+func queryWindowWorkArea(hwnd uintptr) Rect {
+	const monitorDefaultToNearest = 2
+	if hwnd != 0 && procMonitorFromWindow.Find() == nil && procGetMonitorInfoW.Find() == nil {
+		hMon, _, _ := procMonitorFromWindow.Call(hwnd, monitorDefaultToNearest)
+		if hMon != 0 {
+			var mi winMonitorInfo
+			mi.CbSize = uint32(unsafe.Sizeof(mi))
+			r, _, _ := procGetMonitorInfoW.Call(hMon, uintptr(unsafe.Pointer(&mi)))
+			if r != 0 && mi.RcWork.Right > mi.RcWork.Left && mi.RcWork.Bottom > mi.RcWork.Top {
+				return mi.RcWork
+			}
+		}
+	}
+	w, _, _ := procGetSystemMetrics.Call(0) // SM_CXSCREEN
+	h, _, _ := procGetSystemMetrics.Call(1) // SM_CYSCREEN
+	if w > 0 && h > 0 {
+		return Rect{Left: 0, Top: 0, Right: int32(w), Bottom: int32(h)}
+	}
+	return Rect{Left: 0, Top: 0, Right: 1920, Bottom: 1040}
+}
+
+func computeChromeInsets(style, exStyle, dpi uint32) (int, int) {
+	rc := Rect{Left: 0, Top: 0, Right: 1000, Bottom: 1000}
+	ok := false
+	if procAdjustWindowRectDpi.Find() == nil {
+		if r, _, _ := procAdjustWindowRectDpi.Call(
+			uintptr(unsafe.Pointer(&rc)),
+			uintptr(style),
+			0,
+			uintptr(exStyle),
+			uintptr(dpi),
+		); r != 0 {
+			ok = true
+		}
+	}
+	if !ok && procAdjustWindowRectEx.Find() == nil {
+		if r, _, _ := procAdjustWindowRectEx.Call(
+			uintptr(unsafe.Pointer(&rc)),
+			uintptr(style),
+			0,
+			uintptr(exStyle),
+		); r != 0 {
+			ok = true
+		}
+	}
+	if !ok {
+		scale := float64(dpi) / 96.0
+		return int(16 * scale), int(39 * scale)
+	}
+	return int((rc.Right - rc.Left) - 1000), int((rc.Bottom - rc.Top) - 1000)
+}
+
+func initialWindowMetricsPlatform(logicalW, logicalH int) (uint, uint) {
+	dpi := querySystemDPI()
+	const wsOverlappedWindow = 0x00CF0000
+	chromeW, chromeH := computeChromeInsets(wsOverlappedWindow, 0, dpi)
+	work := queryWindowWorkArea(0)
+	p := ComputeDPIWindowPlacement(dpi, logicalW, logicalH, logicalW, logicalH, chromeW, chromeH, work)
+	return uint(p.Width), uint(p.Height)
+}
+
+func adjustAndCenterWindowForDPIPlatform(hwnd uintptr, logicalClientW, logicalClientH, minLogicalClientW, minLogicalClientH int) (int, int) {
+	if hwnd == 0 {
+		return minLogicalClientW, minLogicalClientH
+	}
+	dpi := queryWindowDPI(hwnd)
+	gwlStyleIdx := int32(-16)
+	gwlExStyleIdx := int32(-20)
+	styleRaw, _, _ := procGetWindowLongW.Call(hwnd, uintptr(gwlStyleIdx))
+	exStyleRaw, _, _ := procGetWindowLongW.Call(hwnd, uintptr(gwlExStyleIdx))
+	style := uint32(styleRaw)
+	if style == 0 {
+		style = 0x00CF0000 // WS_OVERLAPPEDWINDOW
+	}
+	exStyle := uint32(exStyleRaw)
+
+	chromeW, chromeH := computeChromeInsets(style, exStyle, dpi)
+	work := queryWindowWorkArea(hwnd)
+	p := ComputeDPIWindowPlacement(dpi, logicalClientW, logicalClientH, minLogicalClientW, minLogicalClientH, chromeW, chromeH, work)
+
+	const swpFlags = 0x0004 | 0x0010 | 0x0020 // SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+	_, _, _ = procSetWindowPos.Call(
+		hwnd,
+		0,
+		uintptr(p.X),
+		uintptr(p.Y),
+		uintptr(p.Width),
+		uintptr(p.Height),
+		swpFlags,
+	)
+	return int(p.MinW), int(p.MinH)
 }
 
 func pickFolderDialogPlatform(title, initialDir string) (string, bool) {

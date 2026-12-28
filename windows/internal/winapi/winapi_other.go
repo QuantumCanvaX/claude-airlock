@@ -88,6 +88,14 @@ func pickFolderDialogPlatform(title, initialDir string) (string, bool) {
 
 func setWindowDarkModePlatform(hwnd uintptr, dark bool) {}
 
+func initialWindowMetricsPlatform(logicalW, logicalH int) (uint, uint) {
+	return uint(logicalW), uint(logicalH)
+}
+
+func adjustAndCenterWindowForDPIPlatform(hwnd uintptr, logicalClientW, logicalClientH, minLogicalClientW, minLogicalClientH int) (int, int) {
+	return minLogicalClientW, minLogicalClientH
+}
+
 func sendDesktopAlertPlatform(title, message string) {}
 
 func bringProcessWindowToFrontPlatform(pid uint32) bool { return false }

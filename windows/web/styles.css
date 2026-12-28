@@ -112,7 +112,18 @@ html, body {
   flex-direction: column;
   padding: 16px 16px 14px;
   gap: 11px;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+}
+
+.left-rail::-webkit-scrollbar {
+  width: 5px;
+}
+
+.left-rail::-webkit-scrollbar-thumb {
+  background: var(--card-border);
+  border-radius: 99px;
 }
 
 .left-rail::before,

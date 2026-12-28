@@ -195,10 +195,10 @@ func Detect(overrides TestOverrides, deadline *rt.MonotonicDeadline) Environment
 
 			if strings.HasPrefix(name, "verge-mihomo") ||
 				name == "mihomo.exe" ||
-				strings.HasPrefix(name, "mihomo-windows") ||
-				strings.HasPrefix(name, "mihomo-alpha") ||
+				(strings.HasPrefix(name, "mihomo") && !strings.Contains(name, "party")) ||
 				strings.HasPrefix(name, "clash-meta") ||
-				name == "clash-rs.exe" {
+				name == "clash-rs.exe" ||
+				name == "clash.exe" {
 				env.CoreRunning = true
 				env.CorePID = p.PID
 				env.CoreProcessName = p.ExeName
@@ -238,7 +238,8 @@ func Detect(overrides TestOverrides, deadline *rt.MonotonicDeadline) Environment
 		env.ConfigDir = nyanpasuDir
 	}
 
-	// 2. Read-only YAML parsing for port, controller, profiles, DNS, proxy names
+	// 2. Read-only YAML parsing for port, controller candidates, profiles, DNS, proxy names
+	var controllerCandidates []rt.ControllerEndpoint
 	switch env.ClientType {
 	case ClientClashVergeRev:
 		clashText := readFileText(filepath.Join(env.ConfigDir, "clash-verge.yaml"))
@@ -252,10 +253,15 @@ func Detect(overrides TestOverrides, deadline *rt.MonotonicDeadline) Environment
 		} else if port, ok := extractInt("verge_mixed_port", vergeText); ok {
 			env.ProxyPort = port
 		}
-		env.Controller = detectWindowsController(clashText, configText, []string{
-			`\\.\pipe\verge-mihomo`,
-			`\\.\pipe\clash-verge-service`,
-		})
+		// NOTE: Never include \\.\pipe\clash-verge-service here — that is Clash Verge's service management IPC pipe,
+		// NOT Mihomo's REST API pipe.
+		controllerCandidates = collectWindowsControllerCandidates(
+			[]string{clashText, configText, vergeText},
+			[]string{
+				`\\.\pipe\verge-mihomo`,
+				`\\.\pipe\verge-mihomo-ipc`,
+			},
+		)
 
 		if profilesText := readFileText(filepath.Join(env.ConfigDir, "profiles.yaml")); profilesText != "" {
 			parsed := ParseVergeProfiles(profilesText)
@@ -284,10 +290,13 @@ func Detect(overrides TestOverrides, deadline *rt.MonotonicDeadline) Environment
 			env.ProxyPort = port
 		}
 		env.DNSEnabled, env.DNSListenHost, env.DNSListenPort = ExtractDNSListen(cfgText)
-		env.Controller = detectWindowsController(cfgText, "", []string{
-			`\\.\pipe\mihomo-party`,
-			`\\.\pipe\MihomoParty\mihomo`,
-		})
+		controllerCandidates = collectWindowsControllerCandidates(
+			[]string{cfgText},
+			[]string{
+				`\\.\pipe\mihomo-party`,
+				`\\.\pipe\MihomoParty\mihomo`,
+			},
+		)
 		if profileText := readFileText(filepath.Join(env.ConfigDir, "profile.yaml")); profileText != "" {
 			parsed := ParseVergeProfiles(profileText)
 			env.CurrentProfileUID = parsed.UID
@@ -307,7 +316,10 @@ func Detect(overrides TestOverrides, deadline *rt.MonotonicDeadline) Environment
 			env.ProxyPort = port
 		}
 		env.DNSEnabled, env.DNSListenHost, env.DNSListenPort = ExtractDNSListen(cfgText)
-		env.Controller = detectWindowsController(cfgText, "", nil)
+		controllerCandidates = collectWindowsControllerCandidates(
+			[]string{cfgText},
+			[]string{`\\.\pipe\clash-nyanpasu`},
+		)
 		if profileText := readFileText(filepath.Join(env.ConfigDir, "profiles.yaml")); profileText != "" {
 			parsed := ParseVergeProfiles(profileText)
 			env.CurrentProfileUID = parsed.UID
@@ -317,40 +329,102 @@ func Detect(overrides TestOverrides, deadline *rt.MonotonicDeadline) Environment
 			env.AvailableProfiles = parsed.Profiles
 		}
 		env.SubscriptionProxyNames = ExtractProxyNames(cfgText)
+
+	default:
+		if env.CoreRunning {
+			controllerCandidates = collectWindowsControllerCandidates(
+				nil,
+				[]string{
+					`\\.\pipe\verge-mihomo`,
+					`\\.\pipe\verge-mihomo-ipc`,
+					`\\.\pipe\mihomo-party`,
+					`\\.\pipe\MihomoParty\mihomo`,
+				},
+			)
+		}
+	}
+
+	// Preserve fail-closed rejection if an explicit YAML controller is unsafe (non-loopback or port 17897).
+	for _, cand := range controllerCandidates {
+		if !isControllerCandidateLocalSafe(cand) {
+			env.Controller = cand
+			break
+		}
+	}
+	if env.Controller.Kind == rt.ControllerNone && len(controllerCandidates) > 0 {
+		env.Controller = controllerCandidates[0]
 	}
 
 	ValidateLocalEndpointSafety(&env)
 
-	// 3. Query live controller ONLY when policy permits and endpoint is verified local
+	// 3. Query live controller ONLY when policy permits and endpoint is verified local.
+	// Probe all verified-local candidates in priority order and pick the first one that returns valid /configs JSON with "mode".
 	if rt.Shared.Policy() != rt.PolicyLocalMetadataOnly &&
 		env.CoreRunning &&
-		env.Controller.Kind != rt.ControllerNone &&
-		env.ControllerVerifiedLocal &&
 		env.UnsafeEndpointReason == "" {
 
 		effDeadline := deadline
 		if effDeadline == nil {
 			effDeadline = rt.NewMonotonicDeadline(3000)
 		}
-		if cfgData, err := FastQueryController(env.Controller, "/configs", effDeadline); err == nil {
-			var cfgMap map[string]any
-			if json.Unmarshal(cfgData, &cfgMap) == nil {
-				if mp, ok := cfgMap["mixed-port"].(float64); ok && int(mp) > 0 {
-					env.ProxyPort = int(mp)
+		var probeErrors []string
+		for _, cand := range controllerCandidates {
+			if effDeadline.IsExpired() {
+				break
+			}
+			if !isControllerCandidateLocalSafe(cand) {
+				continue
+			}
+			// Fast pre-check for TCP ports so non-listening fallback ports don't waste the budget
+			if cand.Kind == rt.ControllerTCP {
+				portCheckMs := 150
+				if rem := int(effDeadline.Remaining().Milliseconds()); rem < portCheckMs {
+					portCheckMs = rem
 				}
-				if mode, ok := cfgMap["mode"].(string); ok {
-					env.Mode = strings.ToLower(strings.TrimSpace(mode))
-				}
-				if v6, ok := cfgMap["ipv6"].(bool); ok {
-					val := v6
-					env.CoreIPv6 = &val
-				}
-				if tun, ok := cfgMap["tun"].(map[string]any); ok {
-					if en, ok := tun["enable"].(bool); ok {
-						env.TUNEnabled = en
-					}
+				if !IsTCPPortOpen(cand.Host, cand.Port, rt.NewMonotonicDeadline(portCheckMs)) {
+					probeErrors = append(probeErrors, fmt.Sprintf("%s:%d(port closed)", cand.Host, cand.Port))
+					continue
 				}
 			}
+			subMs := 800
+			if rem := int(effDeadline.Remaining().Milliseconds()); rem < subMs {
+				subMs = rem
+			}
+			cfgData, err := FastQueryController(cand, "/configs", rt.NewMonotonicDeadline(subMs))
+			if err != nil {
+				probeErrors = append(probeErrors, fmt.Sprintf("%s(%v)", controllerCandidateLabel(cand), err))
+				continue
+			}
+			var cfgMap map[string]any
+			if json.Unmarshal(cfgData, &cfgMap) != nil {
+				probeErrors = append(probeErrors, fmt.Sprintf("%s(invalid JSON)", controllerCandidateLabel(cand)))
+				continue
+			}
+			mode, _ := cfgMap["mode"].(string)
+			mode = strings.ToLower(strings.TrimSpace(mode))
+			if mode == "" {
+				probeErrors = append(probeErrors, fmt.Sprintf("%s(missing mode)", controllerCandidateLabel(cand)))
+				continue
+			}
+			// Verified live Mihomo controller found!
+			env.Controller = cand
+			env.Mode = mode
+			if mp, ok := cfgMap["mixed-port"].(float64); ok && int(mp) > 0 {
+				env.ProxyPort = int(mp)
+			}
+			if v6, ok := cfgMap["ipv6"].(bool); ok {
+				val := v6
+				env.CoreIPv6 = &val
+			}
+			if tun, ok := cfgMap["tun"].(map[string]any); ok {
+				if en, ok := tun["enable"].(bool); ok {
+					env.TUNEnabled = en
+				}
+			}
+			break
+		}
+		if env.Mode == "" && len(probeErrors) > 0 {
+			logger.Shared.Warn("无法从任何本地 Clash 控制器读取运行模式，已尝试：" + strings.Join(probeErrors, "; "))
 		}
 		ValidateLocalEndpointSafety(&env)
 		if env.UnsafeEndpointReason == "" {
@@ -385,60 +459,97 @@ func Detect(overrides TestOverrides, deadline *rt.MonotonicDeadline) Environment
 	return env
 }
 
-func detectWindowsController(primaryYAML, secondaryYAML string, candidatePipes []string) rt.ControllerEndpoint {
-	// 1. Check explicit external-controller-pipe from YAML
-	for _, yamlText := range []string{primaryYAML, secondaryYAML} {
-		if pipe, ok := extractString("external-controller-pipe", yamlText); ok && pipe != "" {
+func collectWindowsControllerCandidates(yamlTexts []string, candidatePipes []string) []rt.ControllerEndpoint {
+	var out []rt.ControllerEndpoint
+	seen := make(map[string]struct{})
+	add := func(ep rt.ControllerEndpoint) {
+		key := fmt.Sprintf("%d|%s|%s|%d|%s", ep.Kind, strings.ToLower(ep.Path), strings.ToLower(ep.Host), ep.Port, ep.Secret)
+		if _, ok := seen[key]; ok {
+			return
+		}
+		seen[key] = struct{}{}
+		out = append(out, ep)
+	}
+
+	// Find first non-empty secret across YAML files (clash-verge.yaml -> config.yaml -> verge.yaml)
+	yamlSecret := ""
+	for _, y := range yamlTexts {
+		if s, ok := extractString("secret", y); ok && s != "" {
+			yamlSecret = s
+			break
+		}
+	}
+
+	// 1. Explicit external-controller-pipe from YAML
+	for _, y := range yamlTexts {
+		if pipe, ok := extractString("external-controller-pipe", y); ok && pipe != "" {
 			if !strings.HasPrefix(pipe, `\\.\pipe\`) {
 				pipe = `\\.\pipe\` + strings.TrimLeft(pipe, `\`)
 			}
-			if canProbePipe(pipe) {
-				return rt.ControllerEndpoint{Kind: rt.ControllerNamedPipe, Path: pipe}
-			}
+			add(rt.ControllerEndpoint{Kind: rt.ControllerNamedPipe, Path: pipe})
 		}
 	}
 
-	// 2. Check known Windows Named Pipes for Clash Verge Rev / Mihomo Party
+	// 2. Known Mihomo Windows Named Pipes (never include clash-verge-service management IPC pipe)
 	for _, pipe := range candidatePipes {
-		if canProbePipe(pipe) {
-			return rt.ControllerEndpoint{Kind: rt.ControllerNamedPipe, Path: pipe}
+		if pipe != "" {
+			add(rt.ControllerEndpoint{Kind: rt.ControllerNamedPipe, Path: pipe})
 		}
 	}
 
-	// 3. Fall back to TCP external-controller + secret from YAML
-	for _, yamlText := range []string{primaryYAML, secondaryYAML} {
-		if tcp, ok := extractString("external-controller", yamlText); ok && tcp != "" {
-			if host, port, ok := parseHostPort(tcp); ok {
-				secret, _ := extractString("secret", yamlText)
-				if secret == "" && secondaryYAML != "" && yamlText != secondaryYAML {
-					secret, _ = extractString("secret", secondaryYAML)
+	// 3. Explicit external-controller TCP from YAML
+	for _, y := range yamlTexts {
+		for _, key := range []string{"external-controller", "external_controller"} {
+			if tcp, ok := extractString(key, y); ok && tcp != "" {
+				if host, port, ok := parseHostPort(tcp); ok {
+					sec, _ := extractString("secret", y)
+					if sec == "" {
+						sec = yamlSecret
+					}
+					add(rt.ControllerEndpoint{Kind: rt.ControllerTCP, Host: host, Port: port, Secret: sec})
+					if sec != "" && IsLoopbackHost(host) && port != int(rt.DefaultGatePort) {
+						add(rt.ControllerEndpoint{Kind: rt.ControllerTCP, Host: host, Port: port, Secret: ""})
+					}
 				}
-				return rt.ControllerEndpoint{Kind: rt.ControllerTCP, Host: host, Port: port, Secret: secret}
 			}
 		}
 	}
 
-	// 4. Last resort: check Clash Verge default TCP loopback controller 127.0.0.1:9097 if listening in live mode
+	// 4. Verified loopback TCP fallbacks in live mode (Clash Verge Rev default 9097, Mihomo default 9090)
 	if rt.Shared.Policy() == rt.PolicyLive {
-		if IsTCPPortOpen("127.0.0.1", 9097, rt.NewMonotonicDeadline(150)) {
-			secret, _ := extractString("secret", primaryYAML)
-			return rt.ControllerEndpoint{Kind: rt.ControllerTCP, Host: "127.0.0.1", Port: 9097, Secret: secret}
+		for _, port := range []int{9097, 9090} {
+			add(rt.ControllerEndpoint{Kind: rt.ControllerTCP, Host: "127.0.0.1", Port: port, Secret: yamlSecret})
+			if yamlSecret != "" {
+				add(rt.ControllerEndpoint{Kind: rt.ControllerTCP, Host: "127.0.0.1", Port: port, Secret: ""})
+			}
 		}
 	}
 
-	return rt.ControllerEndpoint{Kind: rt.ControllerNone}
+	return out
 }
 
-func canProbePipe(pipePath string) bool {
-	if rt.Shared.Policy() == rt.PolicyLocalMetadataOnly {
+func isControllerCandidateLocalSafe(ep rt.ControllerEndpoint) bool {
+	switch ep.Kind {
+	case rt.ControllerNamedPipe:
+		return strings.HasPrefix(strings.ToLower(ep.Path), `\\.\pipe\`)
+	case rt.ControllerUnixSocket:
+		return ep.Path != ""
+	case rt.ControllerTCP:
+		return IsLoopbackHost(ep.Host) && ep.Port > 0 && ep.Port <= 65535 && ep.Port != int(rt.DefaultGatePort)
+	default:
 		return false
 	}
-	conn, err := winapi.DialNamedPipe(pipePath, 120*time.Millisecond)
-	if err != nil {
-		return false
+}
+
+func controllerCandidateLabel(ep rt.ControllerEndpoint) string {
+	switch ep.Kind {
+	case rt.ControllerNamedPipe, rt.ControllerUnixSocket:
+		return ep.Path
+	case rt.ControllerTCP:
+		return fmt.Sprintf("%s:%d", ep.Host, ep.Port)
+	default:
+		return "none"
 	}
-	_ = conn.Close()
-	return true
 }
 
 func ValidateLocalEndpointSafety(env *Environment) {
@@ -1020,11 +1131,42 @@ func extractString(key, text string) (string, bool) {
 		}
 		k := strings.TrimSpace(line[:colon])
 		if k == key {
-			v := strings.Trim(strings.TrimSpace(line[colon+1:]), `'"`)
+			raw := strings.TrimSpace(line[colon+1:])
+			v := parseYAMLScalar(raw)
+			if v == "" {
+				return "", false
+			}
 			return v, true
 		}
 	}
 	return "", false
+}
+
+func parseYAMLScalar(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if len(raw) >= 2 && (raw[0] == '\'' || raw[0] == '"') {
+		quote := raw[0]
+		if end := strings.IndexByte(raw[1:], quote); end >= 0 {
+			val := strings.TrimSpace(raw[1 : 1+end])
+			return val
+		}
+		return strings.Trim(raw, `'"`)
+	}
+	// Strip unquoted inline YAML comment (# preceded by whitespace)
+	for i := 0; i < len(raw); i++ {
+		if raw[i] == '#' && (i == 0 || raw[i-1] == ' ' || raw[i-1] == '\t') {
+			raw = strings.TrimSpace(raw[:i])
+			break
+		}
+	}
+	lower := strings.ToLower(raw)
+	if lower == "null" || lower == "~" {
+		return ""
+	}
+	return raw
 }
 
 func extractInt(key, text string) (int, bool) {
@@ -1041,6 +1183,11 @@ func extractInt(key, text string) (int, bool) {
 
 func parseHostPort(value string) (string, int, bool) {
 	cleaned := strings.TrimSpace(value)
+	cleaned = strings.TrimPrefix(cleaned, "http://")
+	cleaned = strings.TrimPrefix(cleaned, "https://")
+	if slash := strings.IndexByte(cleaned, '/'); slash >= 0 {
+		cleaned = cleaned[:slash]
+	}
 	colon := strings.LastIndexByte(cleaned, ':')
 	if cleaned == "" || colon < 0 || colon == len(cleaned)-1 {
 		return "", 0, false

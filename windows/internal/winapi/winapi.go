@@ -97,6 +97,17 @@ func SetWindowDarkMode(hwnd uintptr, dark bool) {
 	setWindowDarkModePlatform(hwnd, dark)
 }
 
+// InitialWindowMetrics returns pre-scaled outer window dimensions using system DPI before CreateWindowExW.
+func InitialWindowMetrics(logicalW, logicalH int) (uint, uint) {
+	return initialWindowMetricsPlatform(logicalW, logicalH)
+}
+
+// AdjustAndCenterWindowForDPI resizes and centers hwnd for its monitor's PerMonitorV2 DPI & work area,
+// returning the DPI-scaled physical minimum track size (minW, minH) for WM_GETMINMAXINFO.
+func AdjustAndCenterWindowForDPI(hwnd uintptr, logicalClientW, logicalClientH, minLogicalClientW, minLogicalClientH int) (int, int) {
+	return adjustAndCenterWindowForDPIPlatform(hwnd, logicalClientW, logicalClientH, minLogicalClientW, minLogicalClientH)
+}
+
 func SendDesktopAlert(title, message string) {
 	sendDesktopAlertPlatform(title, message)
 }

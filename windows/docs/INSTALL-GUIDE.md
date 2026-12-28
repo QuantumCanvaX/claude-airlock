@@ -26,16 +26,16 @@
 
 ### 1. 获取并校验安装包
 前往本仓库的 **[GitHub Releases 页面](https://github.com/QuantumCanvaX/claude-airlock/releases)** 下载对应安装包：
-- **`Claude-Airlock-0.0.1-Windows-x64-Setup.exe`**
+- **`Claude-Airlock-0.0.2-Windows-x64-Setup.exe`**
 
 可选：在 PowerShell 中校验 SHA-256 指纹与 `SHA256SUMS.txt` 一致：
 ```powershell
-Get-FileHash .\Claude-Airlock-0.0.1-Windows-x64-Setup.exe -Algorithm SHA256
+Get-FileHash .\Claude-Airlock-0.0.2-Windows-x64-Setup.exe -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 
 ### 2. 双击运行安装向导
-1. 双击 **`Claude-Airlock-0.0.1-Windows-x64-Setup.exe`**。
+1. 双击 **`Claude-Airlock-0.0.2-Windows-x64-Setup.exe`**。
 2. **关于 Windows Defender SmartScreen 蓝色提示**：  
    本项目为纯免费开源工具，未使用付费商业 EV 代码签名证书。若首次打开系统弹出“Windows 已保护你的电脑”，点击 **「更多信息（More info）」→「仍要运行（Run anyway）」** 即可。
 3. 本安装包采用**当前用户级安装（无需管理员 UAC 弹窗）**，默认安装路径为：
@@ -55,11 +55,11 @@ Get-Content .\SHA256SUMS.txt
 适合希望**解压即用、U 盘随拷随走、不写入系统注册表与 `%LOCALAPPDATA%`、删目录即零残留彻底卸载**的用户（也提供原生 ARM64 绿色版）：
 
 1. 从 **[GitHub Releases 页面](https://github.com/QuantumCanvaX/claude-airlock/releases)** 下载绿色便携压缩包，并解压到任意可写目录（例如 `D:\Tools\ClaudeAirlock\`，**请勿放入只读的 `C:\Program Files`**）：
-   - x64 绿色压缩包：`Claude-Airlock-0.0.1-Windows-x64-Portable.zip`
-   - ARM64 绿色压缩包：`Claude-Airlock-0.0.1-Windows-arm64-Portable.zip`
+   - x64 绿色压缩包：`Claude-Airlock-0.0.2-Windows-x64-Portable.zip`
+   - ARM64 绿色压缩包：`Claude-Airlock-0.0.2-Windows-arm64-Portable.zip`
 2. 绿色目录结构：
    ```text
-   Claude-Airlock-0.0.1-Windows-x64-Green/
+   Claude-Airlock-0.0.2-Windows-x64-Green/
    ├── ClaudeAirlock.exe                  # 单文件原生可执行程序（内嵌图标、Manifest、WebView2 加载器与 UI）
    ├── .portable                          # 绿色便携模式触发标记（存在此文件或 data\ 即自动启用纯目录自包含）
    ├── Start-Green.bat                    # 可选快捷入口（显式传入 --portable 参数启动）
@@ -73,7 +73,7 @@ Get-Content .\SHA256SUMS.txt
    └── docs/                              # 完整安装、操作与防火墙指南
    ```
 3. 双击 **`ClaudeAirlock.exe`**（或 **`Start-Green.bat`**）即可运行：
-   - 左上角版本号自动显示 **`v0.0.1 · 绿色版`**，设置页也会明确提示数据保存在 `.\data\`；
+   - 左上角版本号自动显示 **`v0.0.2 · 绿色版`**，设置页也会明确提示数据保存在 `.\data\`；
    - **零写系统盘 AppData、零写注册表、零创建开始菜单**；
    - 升级时保留 `data\` 目录、替换 `ClaudeAirlock.exe` 即可；不需要时先解除双端锁定与防火墙规则，直接删除整个文件夹即 0 残留彻底清理。
 
@@ -116,7 +116,7 @@ cd claude-airlock/windows
 chmod +x ./scripts/package-release.sh
 ./scripts/package-release.sh
 ```
-构建产物将输出到 `windows/dist/0.0.1/`，包含 `Setup.exe`、`x64-Portable.zip`、`arm64-Portable.zip` 与 `SHA256SUMS.txt`。
+构建产物将输出到 `windows/dist/0.0.2/`，包含 `Setup.exe`、`x64-Portable.zip`、`arm64-Portable.zip` 与 `SHA256SUMS.txt`。
 
 ---
 
