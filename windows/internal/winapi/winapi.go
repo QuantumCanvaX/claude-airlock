@@ -44,6 +44,11 @@ func DialNamedPipe(pipePath string, timeout time.Duration) (net.Conn, error) {
 	return dialNamedPipePlatform(pipePath, timeout)
 }
 
+// ListNamedPipes enumerates currently active Windows Named Pipe names under \\.\pipe\ (zero subprocesses, zero elevation).
+func ListNamedPipes() ([]string, error) {
+	return listNamedPipesPlatform()
+}
+
 func ListProcesses() ([]ProcessInfo, error) {
 	return listProcessesPlatform()
 }

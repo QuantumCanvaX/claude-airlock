@@ -10,7 +10,7 @@ import (
 	rt "github.com/QuantumCanvaX/claude-airlock/windows/internal/runtime"
 )
 
-const AppVersion = "0.0.2"
+const AppVersion = "0.0.3"
 
 type LaunchTarget string
 

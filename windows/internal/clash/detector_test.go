@@ -74,3 +74,26 @@ secret: my-secret
 			foundPipe, foundTCPWithSecret, foundTCPNoSecret, cands)
 	}
 }
+
+func TestFilterClashControllerPipes(t *testing.T) {
+	raw := []string{
+		"InitShutdown",
+		"clash-verge-service",
+		"clash-verge-service-ipc",
+		"mihomo-party",
+		"verge-mihomo-service-release-abcdef123456",
+		"verge-mihomo-sidecar-release-999999",
+		`..\escape-attempt`,
+		"random-chrome-pipe",
+	}
+	got := FilterClashControllerPipes(raw, ClientClashVergeRev)
+	if len(got) != 3 {
+		t.Fatalf("expected 3 clash pipes, got %d: %v", len(got), got)
+	}
+	if got[0] != `\\.\pipe\verge-mihomo-service-release-abcdef123456` ||
+		got[1] != `\\.\pipe\verge-mihomo-sidecar-release-999999` ||
+		got[2] != `\\.\pipe\mihomo-party` {
+		t.Fatalf("unexpected priority/order: %v", got)
+	}
+}
+

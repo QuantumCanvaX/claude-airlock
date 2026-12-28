@@ -20,6 +20,10 @@ func dialNamedPipePlatform(pipePath string, timeout time.Duration) (net.Conn, er
 	return nil, errors.New("named pipes are only supported on Windows")
 }
 
+func listNamedPipesPlatform() ([]string, error) {
+	return nil, nil
+}
+
 func listProcessesPlatform() ([]ProcessInfo, error) {
 	return nil, nil
 }

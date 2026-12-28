@@ -285,6 +285,31 @@ type namedPipeConn struct {
 	deadline time.Time
 }
 
+func listNamedPipesPlatform() ([]string, error) {
+	pattern, err := windows.UTF16PtrFromString(`\\.\pipe\*`)
+	if err != nil {
+		return nil, err
+	}
+	var data windows.Win32finddata
+	h, err := windows.FindFirstFile(pattern, &data)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.FindClose(h)
+
+	var out []string
+	for {
+		name := windows.UTF16ToString(data.FileName[:])
+		if name != "" && name != "." && name != ".." {
+			out = append(out, name)
+		}
+		if err := windows.FindNextFile(h, &data); err != nil {
+			break
+		}
+	}
+	return out, nil
+}
+
 func dialNamedPipePlatform(pipePath string, timeout time.Duration) (net.Conn, error) {
 	pPtr, err := windows.UTF16PtrFromString(pipePath)
 	if err != nil {

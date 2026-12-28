@@ -6,7 +6,7 @@
   <p>
     <img alt="macOS" src="https://img.shields.io/badge/macOS-13.0%2B%20(Apple%20Silicon%20%26%20Intel)-0C937E?style=flat-square" />
     <img alt="Windows" src="https://img.shields.io/badge/Windows-10%2F11%20(x64%20%26%20ARM64)-2D6FE7?style=flat-square" />
-    <img alt="Release" src="https://img.shields.io/badge/Release-v0.0.5%20(macOS%200.0.3%20%7C%20Win%200.0.2)-10B981?style=flat-square" />
+    <img alt="Release" src="https://img.shields.io/badge/Release-v0.0.6%20(macOS%200.0.3%20%7C%20Win%200.0.3)-10B981?style=flat-square" />
     <img alt="Roadmap" src="https://img.shields.io/badge/Linux-Planned-64748B?style=flat-square" />
     <img alt="License" src="https://img.shields.io/badge/License-MIT-0E9E6C?style=flat-square" />
   </p>
@@ -94,11 +94,11 @@
 
 | 平台 | CPU 架构 | 安装包 | 状态 |
 | --- | --- | --- | :---: |
-| **macOS 13.0+** | **Apple Silicon**（M1 / M2 / M3 / M4） | [`Claude-Airlock-0.0.3-macOS-arm64.dmg`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.5/Claude-Airlock-0.0.3-macOS-arm64.dmg) | ✅ 已发布（macOS `v0.0.3`） |
-| **macOS 13.0+** | **Intel Mac**（`x86_64`） | [`Claude-Airlock-0.0.3-macOS-x86_64.dmg`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.5/Claude-Airlock-0.0.3-macOS-x86_64.dmg) | ✅ 已发布（macOS `v0.0.3`） |
-| **Windows 10/11** | **x64**（Intel / AMD · 安装向导） | [`Claude-Airlock-0.0.2-Windows-x64-Setup.exe`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.5/Claude-Airlock-0.0.2-Windows-x64-Setup.exe) | ✅ 已发布（Win `v0.0.2`） |
-| **Windows 10/11** | **x64**（Intel / AMD · 纯绿色便携版） | [`Claude-Airlock-0.0.2-Windows-x64-Portable.zip`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.5/Claude-Airlock-0.0.2-Windows-x64-Portable.zip) | ✅ 已发布（Win `v0.0.2`） |
-| **Windows 11** | **ARM64**（骁龙 / Surface · 纯绿色便携版） | [`Claude-Airlock-0.0.2-Windows-arm64-Portable.zip`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.5/Claude-Airlock-0.0.2-Windows-arm64-Portable.zip) | ✅ 已发布（Win `v0.0.2`） |
+| **macOS 13.0+** | **Apple Silicon**（M1 / M2 / M3 / M4） | [`Claude-Airlock-0.0.3-macOS-arm64.dmg`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.6/Claude-Airlock-0.0.3-macOS-arm64.dmg) | ✅ 已发布（macOS `v0.0.3`） |
+| **macOS 13.0+** | **Intel Mac**（`x86_64`） | [`Claude-Airlock-0.0.3-macOS-x86_64.dmg`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.6/Claude-Airlock-0.0.3-macOS-x86_64.dmg) | ✅ 已发布（macOS `v0.0.3`） |
+| **Windows 10/11** | **x64**（Intel / AMD · 安装向导） | [`Claude-Airlock-0.0.3-Windows-x64-Setup.exe`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.6/Claude-Airlock-0.0.3-Windows-x64-Setup.exe) | ✅ 已发布（Win `v0.0.3`） |
+| **Windows 10/11** | **x64**（Intel / AMD · 纯绿色便携版） | [`Claude-Airlock-0.0.3-Windows-x64-Portable.zip`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.6/Claude-Airlock-0.0.3-Windows-x64-Portable.zip) | ✅ 已发布（Win `v0.0.3`） |
+| **Windows 11** | **ARM64**（骁龙 / Surface · 纯绿色便携版） | [`Claude-Airlock-0.0.3-Windows-arm64-Portable.zip`](https://github.com/QuantumCanvaX/claude-airlock/releases/download/v0.0.6/Claude-Airlock-0.0.3-Windows-arm64-Portable.zip) | ✅ 已发布（Win `v0.0.3`） |
 | **Linux** | `x86_64` / `arm64` | — | 🚧 规划中（即将开放） |
 
 > 💡 **如何确认我的电脑架构？**
@@ -114,7 +114,7 @@
    *(所有安装包均附带 `SHA256SUMS.txt`，可在终端用 `shasum -a 256 -c SHA256SUMS.txt` 校验完整性。)*
 
 **Windows 安装步骤（安装版 / 绿色版二选一）：**
-1. **安装版**：双击 **`Claude-Airlock-0.0.2-Windows-x64-Setup.exe`** 按向导完成安装（当前用户级安装，无需管理员权限，自动创建桌面/开始菜单快捷方式）。
+1. **安装版**：双击 **`Claude-Airlock-0.0.3-Windows-x64-Setup.exe`** 按向导完成安装（当前用户级安装，无需管理员权限，自动创建桌面/开始菜单快捷方式）。
 2. **纯绿色便携版**：将 **`Portable.zip`** 解压到任意可写目录（如 `D:\Tools\ClaudeAirlock\`，勿放入 `C:\Program Files`），直接双击 **`ClaudeAirlock.exe`** 即可运行（零写注册表、零写 AppData，数据全在 `.\data\`）。
 3. **首次打开 SmartScreen 提示**：本项目未购买商业 EV 代码签名证书，若弹出“Windows 已保护你的电脑”，点击 **「更多信息」→「仍要运行」** 即可。详见 **[Windows 完整安装指引](windows/docs/INSTALL-GUIDE.md)** 与 **[Windows 完整操作指引](windows/docs/USER-GUIDE.md)**。
 

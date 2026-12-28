@@ -254,13 +254,14 @@ func Detect(overrides TestOverrides, deadline *rt.MonotonicDeadline) Environment
 			env.ProxyPort = port
 		}
 		// NOTE: Never include \\.\pipe\clash-verge-service here — that is Clash Verge's service management IPC pipe,
-		// NOT Mihomo's REST API pipe.
+		// NOT Mihomo's REST API pipe. Live dynamic pipes (e.g. verge-mihomo-sidecar-release-*, verge-mihomo-service-*)
+		// are discovered automatically via Enumerating \\.\pipe\* below.
 		controllerCandidates = collectWindowsControllerCandidates(
 			[]string{clashText, configText, vergeText},
-			[]string{
+			mergeLiveClashPipes(ClientClashVergeRev, []string{
 				`\\.\pipe\verge-mihomo`,
 				`\\.\pipe\verge-mihomo-ipc`,
-			},
+			}),
 		)
 
 		if profilesText := readFileText(filepath.Join(env.ConfigDir, "profiles.yaml")); profilesText != "" {
@@ -292,10 +293,10 @@ func Detect(overrides TestOverrides, deadline *rt.MonotonicDeadline) Environment
 		env.DNSEnabled, env.DNSListenHost, env.DNSListenPort = ExtractDNSListen(cfgText)
 		controllerCandidates = collectWindowsControllerCandidates(
 			[]string{cfgText},
-			[]string{
+			mergeLiveClashPipes(ClientMihomoParty, []string{
 				`\\.\pipe\mihomo-party`,
 				`\\.\pipe\MihomoParty\mihomo`,
-			},
+			}),
 		)
 		if profileText := readFileText(filepath.Join(env.ConfigDir, "profile.yaml")); profileText != "" {
 			parsed := ParseVergeProfiles(profileText)
@@ -318,7 +319,7 @@ func Detect(overrides TestOverrides, deadline *rt.MonotonicDeadline) Environment
 		env.DNSEnabled, env.DNSListenHost, env.DNSListenPort = ExtractDNSListen(cfgText)
 		controllerCandidates = collectWindowsControllerCandidates(
 			[]string{cfgText},
-			[]string{`\\.\pipe\clash-nyanpasu`},
+			mergeLiveClashPipes(ClientClashNyanpasu, []string{`\\.\pipe\clash-nyanpasu`}),
 		)
 		if profileText := readFileText(filepath.Join(env.ConfigDir, "profiles.yaml")); profileText != "" {
 			parsed := ParseVergeProfiles(profileText)
@@ -334,12 +335,12 @@ func Detect(overrides TestOverrides, deadline *rt.MonotonicDeadline) Environment
 		if env.CoreRunning {
 			controllerCandidates = collectWindowsControllerCandidates(
 				nil,
-				[]string{
+				mergeLiveClashPipes(ClientUnknown, []string{
 					`\\.\pipe\verge-mihomo`,
 					`\\.\pipe\verge-mihomo-ipc`,
 					`\\.\pipe\mihomo-party`,
 					`\\.\pipe\MihomoParty\mihomo`,
-				},
+				}),
 			)
 		}
 	}
@@ -424,7 +425,24 @@ func Detect(overrides TestOverrides, deadline *rt.MonotonicDeadline) Environment
 			break
 		}
 		if env.Mode == "" && len(probeErrors) > 0 {
-			logger.Shared.Warn("无法从任何本地 Clash 控制器读取运行模式，已尝试：" + strings.Join(probeErrors, "; "))
+			extraPipes := ""
+			if rt.Shared.Policy() == rt.PolicyLive {
+				if allPipes, err := winapi.ListNamedPipes(); err == nil {
+					var related []string
+					for _, n := range allPipes {
+						ln := strings.ToLower(n)
+						if strings.Contains(ln, "mihomo") || strings.Contains(ln, "clash") || strings.Contains(ln, "verge") {
+							related = append(related, n)
+						}
+					}
+					if len(related) > 0 {
+						extraPipes = " | 活动相关管道=[" + strings.Join(related, ", ") + "]"
+					} else {
+						extraPipes = " | 活动相关管道=[]"
+					}
+				}
+			}
+			logger.Shared.Warn("无法从任何本地 Clash 控制器读取运行模式，已尝试：" + strings.Join(probeErrors, "; ") + extraPipes)
 		}
 		ValidateLocalEndpointSafety(&env)
 		if env.UnsafeEndpointReason == "" {
@@ -457,6 +475,64 @@ func Detect(overrides TestOverrides, deadline *rt.MonotonicDeadline) Environment
 	}
 
 	return env
+}
+
+// mergeLiveClashPipes prepends currently active Mihomo/Clash Named Pipes enumerated from \\.\pipe\*
+// ahead of static fallback pipe names so dynamic hashed pipes (e.g. verge-mihomo-sidecar-release-<hash>
+// or verge-mihomo-service-release-<hash>) are discovered automatically with zero config.
+func mergeLiveClashPipes(client ClientType, staticPipes []string) []string {
+	var merged []string
+	if rt.Shared.Policy() == rt.PolicyLive {
+		if names, err := winapi.ListNamedPipes(); err == nil && len(names) > 0 {
+			merged = append(merged, FilterClashControllerPipes(names, client)...)
+		}
+	}
+	merged = append(merged, staticPipes...)
+	return merged
+}
+
+// FilterClashControllerPipes selects verified local Mihomo/Clash controller Named Pipes from raw \\.\pipe\* names,
+// strictly excluding management/service-only pipes like clash-verge-service.
+func FilterClashControllerPipes(rawNames []string, preferred ClientType) []string {
+	var primary, secondary []string
+	seen := make(map[string]struct{})
+
+	for _, raw := range rawNames {
+		name := strings.TrimSpace(raw)
+		if name == "" || strings.Contains(name, "..") || strings.HasPrefix(name, `\`) || strings.HasPrefix(name, "/") {
+			continue
+		}
+		lower := strings.ToLower(name)
+		// Never touch Clash Verge's service management IPC pipe (not Mihomo HTTP API).
+		if lower == "clash-verge-service" || strings.HasPrefix(lower, "clash-verge-service-") {
+			continue
+		}
+
+		isVerge := strings.HasPrefix(lower, "verge-mihomo") || strings.HasPrefix(lower, "clash-verge-mihomo")
+		isParty := strings.HasPrefix(lower, "mihomo-party") || strings.HasPrefix(lower, `mihomoparty\`)
+		isNyan := strings.HasPrefix(lower, "clash-nyanpasu")
+		isGenericMihomo := lower == "mihomo" || strings.HasPrefix(lower, "mihomo-") || strings.Contains(lower, "mihomo")
+		if !isVerge && !isParty && !isNyan && !isGenericMihomo {
+			continue
+		}
+
+		full := `\\.\pipe\` + name
+		key := strings.ToLower(full)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+
+		isPreferred := (preferred == ClientClashVergeRev && isVerge) ||
+			(preferred == ClientMihomoParty && isParty) ||
+			(preferred == ClientClashNyanpasu && isNyan)
+		if isPreferred {
+			primary = append(primary, full)
+		} else {
+			secondary = append(secondary, full)
+		}
+	}
+	return append(primary, secondary...)
 }
 
 func collectWindowsControllerCandidates(yamlTexts []string, candidatePipes []string) []rt.ControllerEndpoint {

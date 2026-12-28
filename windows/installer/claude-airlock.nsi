@@ -4,13 +4,13 @@ Unicode true
 !include "FileFunc.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.0.2"
+  !define APP_VERSION "0.0.3"
 !endif
 !ifndef STAGE_DIR
   !define STAGE_DIR "..\build\nsis-stage"
 !endif
 !ifndef OUT_FILE
-  !define OUT_FILE "..\dist\0.0.2\Claude-Airlock-0.0.2-Windows-x64-Setup.exe"
+  !define OUT_FILE "..\dist\0.0.3\Claude-Airlock-0.0.3-Windows-x64-Setup.exe"
 !endif
 
 !define APP_NAME       "Claude Airlock"
